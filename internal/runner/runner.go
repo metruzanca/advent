@@ -27,6 +27,9 @@ type Runner struct {
 	Out      io.Writer
 	Err      io.Writer
 	UI       *ui.UI
+	// Expected holds saved part results keyed by language. When set, run
+	// prints an equality assertion for each part that has a saved value.
+	Expected map[string]map[int]string
 }
 
 // Report contains the successful part results from a run.
@@ -179,7 +182,11 @@ func (r *Runner) Run(ctx context.Context, target day.Target, langs []string, exa
 		return report, fmt.Errorf("input is empty: %s\nSet AOC_SESSION and run `advent new --year %d --day %d`, or paste your puzzle input", r.rel(inputPath), target.Year, target.Day)
 	}
 
-	fmt.Fprintln(r.Out, r.styleOut(ui.Header, target.String()))
+	header := target.String()
+	if example {
+		header += " (example)"
+	}
+	fmt.Fprintln(r.Out, r.styleOut(ui.Header, header))
 	var errs []error
 	for _, name := range langs {
 		if ctx.Err() != nil {
@@ -190,7 +197,11 @@ func (r *Runner) Run(ctx context.Context, target day.Target, langs []string, exa
 			errs = append(errs, fmt.Errorf("unknown language %q", name))
 			continue
 		}
-		parts, runErr := r.runLanguage(ctx, adapter, target, data)
+		var expected map[int]string
+		if !example {
+			expected = r.Expected[name]
+		}
+		parts, runErr := r.runLanguage(ctx, adapter, target, data, expected)
 		if len(parts) > 0 {
 			report.Results[name] = parts
 		}
@@ -201,7 +212,7 @@ func (r *Runner) Run(ctx context.Context, target day.Target, langs []string, exa
 	return report, errors.Join(errs...)
 }
 
-func (r *Runner) runLanguage(ctx context.Context, adapter lang.Adapter, target day.Target, input []byte) (parts map[int]string, err error) {
+func (r *Runner) runLanguage(ctx context.Context, adapter lang.Adapter, target day.Target, input []byte, expected map[int]string) (parts map[int]string, err error) {
 	prepared, err := adapter.Prepare(ctx, r.Root, target.Year, target.Day)
 	if err != nil {
 		fmt.Fprintf(r.Out, "%s %s\n", r.styleOut(ui.Language, fmt.Sprintf("%-6s", adapter.Name())), r.styleOut(ui.Error, "error"))
@@ -237,11 +248,22 @@ func (r *Runner) runLanguage(ctx context.Context, adapter lang.Adapter, target d
 			answer,
 			r.styleOut(ui.Dim, "("+formatDuration(result.Duration)+")"),
 		)
+		if saved, ok := expected[part]; ok {
+			r.printAssertion(saved, answer)
+		}
 	}
 	if failures > 0 {
 		return parts, fmt.Errorf("%d part(s) failed", failures)
 	}
 	return parts, nil
+}
+
+func (r *Runner) printAssertion(saved, actual string) {
+	if saved == actual {
+		fmt.Fprintf(r.Out, "    saved %s == %s %s\n", saved, actual, r.styleOut(ui.Success, "(match)"))
+		return
+	}
+	fmt.Fprintf(r.Out, "    saved %s != %s %s\n", saved, actual, r.styleOut(ui.Error, "(mismatch)"))
 }
 
 var ansiPattern = regexp.MustCompile(`\x1b\[[0-9;]*[A-Za-z]`)

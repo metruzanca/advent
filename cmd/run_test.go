@@ -13,6 +13,26 @@ import (
 	"github.com/metruzanca/advent/internal/ui"
 )
 
+func TestSavedExpectations(t *testing.T) {
+	cfg := config.New()
+	cfg.SetResult(2024, "go", 1, 1, "11")
+	cfg.SetResult(2024, "js", 1, 2, "22")
+
+	got := savedExpectations(cfg, day.Target{Year: 2024, Day: 1}, []string{"go", "js", "gleam"})
+	if got["go"][1] != "11" {
+		t.Fatalf("go part 1: %+v", got)
+	}
+	if _, ok := got["go"][2]; ok {
+		t.Fatalf("go part 2 should be absent: %+v", got)
+	}
+	if got["js"][2] != "22" {
+		t.Fatalf("js part 2: %+v", got)
+	}
+	if _, ok := got["gleam"]; ok {
+		t.Fatalf("gleam should be absent: %+v", got)
+	}
+}
+
 func TestSaveResultsSavesSuccessfulParts(t *testing.T) {
 	root := t.TempDir()
 	cfg := config.New()

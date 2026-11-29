@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -8,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -181,6 +183,68 @@ func TestRunReport(t *testing.T) {
 	}
 	if report.Results["go"][1] != "11" || report.Results["go"][2] != "22" {
 		t.Fatalf("unexpected report: %+v", report)
+	}
+}
+
+func TestRunShowsSavedAssertions(t *testing.T) {
+	root := t.TempDir()
+	p := paths.New(root)
+	if err := os.MkdirAll(filepath.Dir(p.InputFile(2024, 1)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p.InputFile(2024, 1), []byte("input\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	adapter := &fakeAdapter{name: "go", outputs: map[int]string{1: "11", 2: "22"}}
+	var out bytes.Buffer
+	r := &Runner{
+		Root:     root,
+		Paths:    p,
+		Adapters: map[string]lang.Adapter{"go": adapter},
+		Out:      &out,
+		Err:      io.Discard,
+		Expected: map[string]map[int]string{"go": {1: "11", 2: "99"}},
+	}
+	if _, err := r.Run(context.Background(), day.Target{Year: 2024, Day: 1}, []string{"go"}, false); err != nil {
+		t.Fatal(err)
+	}
+	output := out.String()
+	if !strings.Contains(output, "saved 11 == 11 (match)") {
+		t.Fatalf("missing match assertion:\n%s", output)
+	}
+	if !strings.Contains(output, "saved 99 != 22 (mismatch)") {
+		t.Fatalf("missing mismatch assertion:\n%s", output)
+	}
+}
+
+func TestRunSkipsSavedAssertionsForExample(t *testing.T) {
+	root := t.TempDir()
+	p := paths.New(root)
+	if err := os.MkdirAll(filepath.Dir(p.ExampleFile(2024, 1)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p.ExampleFile(2024, 1), []byte("example input\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	adapter := &fakeAdapter{name: "go", outputs: map[int]string{1: "11", 2: "22"}}
+	var out bytes.Buffer
+	r := &Runner{
+		Root:     root,
+		Paths:    p,
+		Adapters: map[string]lang.Adapter{"go": adapter},
+		Out:      &out,
+		Err:      io.Discard,
+		Expected: map[string]map[int]string{"go": {1: "11", 2: "22"}},
+	}
+	if _, err := r.Run(context.Background(), day.Target{Year: 2024, Day: 1}, []string{"go"}, true); err != nil {
+		t.Fatal(err)
+	}
+	output := out.String()
+	if strings.Contains(output, "saved ") || strings.Contains(output, "(match)") || strings.Contains(output, "(mismatch)") {
+		t.Fatalf("example run should not show assertions:\n%s", output)
+	}
+	if !strings.Contains(output, "2024 day 01 (example)") {
+		t.Fatalf("missing example header:\n%s", output)
 	}
 }
 

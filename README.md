@@ -44,6 +44,10 @@ Common flags: `--lang`, `--day`, `--year`, `--example`, `--watch`, `--save`. Wit
 
 `--save` stores each successful part independently in `advent.toml`. If part 2 fails, part 1 is still saved.
 
+Without `--example`, `run` compares each part against its saved result and prints `saved X == Y (match)` or `saved X != Y (mismatch)`. This makes saved answers useful as refactoring checks.
+
+`--example` runs `inputs/<year>/<day>.example.txt` instead of the puzzle input.
+
 ## Layout
 
 ```text
@@ -109,7 +113,9 @@ Inputs are shared by every language in `inputs/<year>/` and downloaded from:
 https://adventofcode.com/<year>/day/<day>/input
 ```
 
-Set `AOC_SESSION` to your AoC `session` cookie. Puzzle inputs are personal, so do not commit them.
+Set `AOC_SESSION` to your AoC `session` cookie.
+
+Example files can be committed. Puzzle inputs should not be committed.
 
 ## Color
 

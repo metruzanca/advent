@@ -51,6 +51,9 @@ var runCmd = &cobra.Command{
 		}
 		u := commandUI(cmd)
 		r := newRunner(root, u)
+		if !runExample {
+			r.Expected = savedExpectations(cfg, target, langs)
+		}
 		if !runWatch {
 			report, runErr := r.Run(cmd.Context(), target, langs, runExample)
 			if !runSave {
@@ -97,6 +100,23 @@ var runCmd = &cobra.Command{
 			return nil
 		})
 	},
+}
+
+func savedExpectations(cfg config.Config, target day.Target, langs []string) map[string]map[int]string {
+	out := make(map[string]map[int]string)
+	for _, lang := range langs {
+		parts := make(map[int]string)
+		if value, ok := cfg.Result(target.Year, lang, target.Day, 1); ok {
+			parts[1] = value
+		}
+		if value, ok := cfg.Result(target.Year, lang, target.Day, 2); ok {
+			parts[2] = value
+		}
+		if len(parts) > 0 {
+			out[lang] = parts
+		}
+	}
+	return out
 }
 
 func saveResults(root string, cfg config.Config, target day.Target, report runner.Report, u *ui.UI) error {
