@@ -49,6 +49,7 @@ import (
 	"io"
 	"os"
 	"strconv"
+	"time"
 )
 
 // MainNoParse runs a day that has no Parse function.
@@ -57,11 +58,17 @@ func MainNoParse[R1, R2 any](part1 func(string) R1, part2 func(string) R2) {
 	if err != nil {
 		fail("read input: %v", err)
 	}
-	switch selectedPart() {
+	part := selectedPart()
+	start := time.Now()
+	switch part {
 	case 1:
-		printAnswer(call(func() R1 { return part1(raw) }))
+		answer, err := call(func() R1 { return part1(raw) })
+		emitTiming(-1, time.Since(start))
+		printAnswer(answer, err)
 	case 2:
-		printAnswer(call(func() R2 { return part2(raw) }))
+		answer, err := call(func() R2 { return part2(raw) })
+		emitTiming(-1, time.Since(start))
+		printAnswer(answer, err)
 	}
 }
 
@@ -71,15 +78,23 @@ func Main[T, R1, R2 any](parse func(string) T, part1 func(T) R1, part2 func(T) R
 	if err != nil {
 		fail("read input: %v", err)
 	}
+	parseStart := time.Now()
 	parsed, err := callErr(func() (T, error) { return parse(raw), nil })
+	parseDuration := time.Since(parseStart)
 	if err != nil {
 		fail("parse: %v", err)
 	}
-	switch selectedPart() {
+	part := selectedPart()
+	start := time.Now()
+	switch part {
 	case 1:
-		printAnswer(call(func() R1 { return part1(parsed) }))
+		answer, err := call(func() R1 { return part1(parsed) })
+		emitTiming(parseDuration, time.Since(start))
+		printAnswer(answer, err)
 	case 2:
-		printAnswer(call(func() R2 { return part2(parsed) }))
+		answer, err := call(func() R2 { return part2(parsed) })
+		emitTiming(parseDuration, time.Since(start))
+		printAnswer(answer, err)
 	}
 }
 
@@ -89,15 +104,23 @@ func MainErr[T, R1, R2 any](parse func(string) (T, error), part1 func(T) R1, par
 	if err != nil {
 		fail("read input: %v", err)
 	}
+	parseStart := time.Now()
 	parsed, err := callErr(func() (T, error) { return parse(raw) })
+	parseDuration := time.Since(parseStart)
 	if err != nil {
 		fail("parse: %v", err)
 	}
-	switch selectedPart() {
+	part := selectedPart()
+	start := time.Now()
+	switch part {
 	case 1:
-		printAnswer(call(func() R1 { return part1(parsed) }))
+		answer, err := call(func() R1 { return part1(parsed) })
+		emitTiming(parseDuration, time.Since(start))
+		printAnswer(answer, err)
 	case 2:
-		printAnswer(call(func() R2 { return part2(parsed) }))
+		answer, err := call(func() R2 { return part2(parsed) })
+		emitTiming(parseDuration, time.Since(start))
+		printAnswer(answer, err)
 	}
 }
 
@@ -134,6 +157,13 @@ func callErr[T any](fn func() (T, error)) (value T, err error) {
 		}
 	}()
 	return fn()
+}
+
+func emitTiming(parse, solve time.Duration) {
+	if os.Getenv("ADVENT_TIME") != "1" {
+		return
+	}
+	fmt.Fprintf(os.Stderr, "ADVENT_TIMING parse_ns=%d solve_ns=%d\n", parse.Nanoseconds(), solve.Nanoseconds())
 }
 
 func printAnswer[T any](value T, err error) {
@@ -198,11 +228,11 @@ func (a *Adapter) Init(ctx context.Context, root string) (lang.ScaffoldResult, e
 	}
 	result.Add(p.GoSupportModFile(), created)
 
-	created, err = fsutil.WriteIfMissing(p.GoRuntimeFile(), []byte(runtimeSource), 0o644)
+	changed, err := fsutil.WriteIfChanged(p.GoRuntimeFile(), []byte(runtimeSource), 0o644)
 	if err != nil {
 		return result, err
 	}
-	result.Add(p.GoRuntimeFile(), created)
+	result.Add(p.GoRuntimeFile(), changed)
 	return result, nil
 }
 
@@ -569,19 +599,21 @@ type prepared struct {
 func (p *prepared) RunPart(ctx context.Context, part int, input []byte) (lang.RunResult, error) {
 	cmd := exec.CommandContext(ctx, p.binary)
 	cmd.Stdin = bytes.NewReader(input)
-	cmd.Env = append(os.Environ(), "ADVENT_PART="+strconv.Itoa(part))
+	cmd.Env = append(os.Environ(), "ADVENT_PART="+strconv.Itoa(part), "ADVENT_TIME=1")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	start := time.Now()
 	err := cmd.Run()
+	timing, cleanStderr := lang.ParseTiming(stderr.String())
 	result := lang.RunResult{
 		Stdout:   stdout.String(),
-		Stderr:   stderr.String(),
+		Stderr:   cleanStderr,
 		Duration: time.Since(start),
+		Timing:   timing,
 	}
 	if err != nil {
-		msg := strings.TrimSpace(stderr.String())
+		msg := strings.TrimSpace(cleanStderr)
 		if msg == "" {
 			msg = err.Error()
 		}

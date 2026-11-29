@@ -24,6 +24,7 @@ var (
 	runExample bool
 	runWatch   bool
 	runSave    bool
+	runTime    bool
 )
 
 var runCmd = &cobra.Command{
@@ -51,15 +52,19 @@ var runCmd = &cobra.Command{
 		}
 		u := commandUI(cmd)
 		r := newRunner(root, u)
+		r.ShowTiming = runTime
 		if !runExample {
 			r.Expected = savedExpectations(cfg, target, langs)
+			if runTime {
+				r.ExpectedTiming = savedTimingExpectations(cfg, target, langs)
+			}
 		}
 		if !runWatch {
 			report, runErr := r.Run(cmd.Context(), target, langs, runExample)
 			if !runSave {
 				return runErr
 			}
-			saveErr := saveResults(root, cfg, target, report, u)
+			saveErr := saveResults(root, cfg, target, report, u, runTime)
 			return errors.Join(runErr, saveErr)
 		}
 
@@ -119,7 +124,28 @@ func savedExpectations(cfg config.Config, target day.Target, langs []string) map
 	return out
 }
 
-func saveResults(root string, cfg config.Config, target day.Target, report runner.Report, u *ui.UI) error {
+func savedTimingExpectations(cfg config.Config, target day.Target, langs []string) map[string]runner.TimingExpectation {
+	out := make(map[string]runner.TimingExpectation)
+	for _, lang := range langs {
+		expectation := runner.TimingExpectation{Parts: make(map[int]time.Duration)}
+		if value, ok := cfg.ParseTiming(target.Year, lang, target.Day); ok {
+			expectation.Parse = value
+			expectation.HasParse = true
+		}
+		if value, ok := cfg.Timing(target.Year, lang, target.Day, 1); ok {
+			expectation.Parts[1] = value
+		}
+		if value, ok := cfg.Timing(target.Year, lang, target.Day, 2); ok {
+			expectation.Parts[2] = value
+		}
+		if expectation.HasParse || len(expectation.Parts) > 0 {
+			out[lang] = expectation
+		}
+	}
+	return out
+}
+
+func saveResults(root string, cfg config.Config, target day.Target, report runner.Report, u *ui.UI, saveTiming bool) error {
 	langs := make([]string, 0, len(report.Results))
 	for lang := range report.Results {
 		langs = append(langs, lang)
@@ -129,22 +155,60 @@ func saveResults(root string, cfg config.Config, target day.Target, report runne
 	savedParts := 0
 	for _, lang := range langs {
 		parts := report.Results[lang]
+		partTimings := report.Timings[lang]
 		var saved []string
+		savedTiming := false
 		if part1, ok := parts[1]; ok {
 			cfg.SetResult(target.Year, lang, target.Day, 1, part1)
 			saved = append(saved, "part 1")
+			if saveTiming {
+				if timing, ok := partTimings[1]; ok && timing != nil && timing.Solve > 0 {
+					cfg.SetTiming(target.Year, lang, target.Day, 1, timing.Solve)
+					savedTiming = true
+				}
+			}
 		}
 		if part2, ok := parts[2]; ok {
 			cfg.SetResult(target.Year, lang, target.Day, 2, part2)
 			saved = append(saved, "part 2")
+			if saveTiming {
+				if timing, ok := partTimings[2]; ok && timing != nil && timing.Solve > 0 {
+					cfg.SetTiming(target.Year, lang, target.Day, 2, timing.Solve)
+					savedTiming = true
+				}
+			}
+		}
+		if saveTiming && len(saved) > 0 {
+			parseTiming, hasParse := time.Duration(0), false
+			for _, part := range []int{1, 2} {
+				if _, ok := parts[part]; !ok {
+					continue
+				}
+				if timing, ok := partTimings[part]; ok && timing != nil && timing.HasParse {
+					parseTiming = timing.Parse
+					hasParse = true
+					break
+				}
+			}
+			if hasParse {
+				cfg.SetParseTiming(target.Year, lang, target.Day, parseTiming)
+				savedTiming = true
+			} else {
+				cfg.SetParseTiming(target.Year, lang, target.Day, 0)
+			}
 		}
 		if len(saved) == 0 {
 			continue
 		}
-		fmt.Fprintf(u.Out, "  %s %s %s\n",
+		suffix := ""
+		if savedTiming {
+			suffix = " + timings"
+		}
+		fmt.Fprintf(u.Out, "  %s %s %s%s\n",
 			u.StyleOut(ui.Language, fmt.Sprintf("%-6s", lang)),
 			u.StyleOut(ui.Success, fmt.Sprintf("%-8s", "saved")),
 			strings.Join(saved, ", "),
+			suffix,
 		)
 		savedParts += len(saved)
 	}
@@ -165,5 +229,6 @@ func init() {
 	runCmd.Flags().IntVar(&runYear, "year", 0, "Advent of Code year (defaults to the current year)")
 	runCmd.Flags().BoolVar(&runExample, "example", false, "run the example input instead of the puzzle input")
 	runCmd.Flags().BoolVarP(&runWatch, "watch", "w", false, "watch the language source folders and rerun on changes")
-	runCmd.Flags().BoolVar(&runSave, "save", false, "save successful part results to advent.toml")
+	runCmd.Flags().BoolVar(&runSave, "save", false, "save successful part results to advent.toml (timings with --time)")
+	runCmd.Flags().BoolVar(&runTime, "time", false, "show parse and part timings")
 }

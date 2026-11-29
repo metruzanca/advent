@@ -30,11 +30,21 @@ type Runner struct {
 	// Expected holds saved part results keyed by language. When set, run
 	// prints an equality assertion for each part that has a saved value.
 	Expected map[string]map[int]string
+	// ExpectedTiming holds saved timings keyed by language.
+	ExpectedTiming map[string]TimingExpectation
+	ShowTiming     bool
+}
+
+type TimingExpectation struct {
+	Parse    time.Duration
+	HasParse bool
+	Parts    map[int]time.Duration
 }
 
 // Report contains the successful part results from a run.
 type Report struct {
 	Results map[string]map[int]string
+	Timings map[string]map[int]*lang.Timing
 }
 
 func New(root string, adapters map[string]lang.Adapter, aocClient *aoc.Client, u *ui.UI) *Runner {
@@ -161,7 +171,10 @@ func (r *Runner) ensureExample(target day.Target) {
 }
 
 func (r *Runner) Run(ctx context.Context, target day.Target, langs []string, example bool) (Report, error) {
-	report := Report{Results: make(map[string]map[int]string)}
+	report := Report{
+		Results: make(map[string]map[int]string),
+		Timings: make(map[string]map[int]*lang.Timing),
+	}
 	inputPath := r.Paths.InputFile(target.Year, target.Day)
 	kind := "input"
 	if example {
@@ -198,12 +211,21 @@ func (r *Runner) Run(ctx context.Context, target day.Target, langs []string, exa
 			continue
 		}
 		var expected map[int]string
+		var expectedTiming *TimingExpectation
 		if !example {
 			expected = r.Expected[name]
+			if r.ShowTiming {
+				if saved, ok := r.ExpectedTiming[name]; ok {
+					expectedTiming = &saved
+				}
+			}
 		}
-		parts, runErr := r.runLanguage(ctx, adapter, target, data, expected)
+		parts, timings, runErr := r.runLanguage(ctx, adapter, target, data, expected, expectedTiming)
 		if len(parts) > 0 {
 			report.Results[name] = parts
+		}
+		if len(timings) > 0 {
+			report.Timings[name] = timings
 		}
 		if runErr != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", name, runErr))
@@ -212,12 +234,12 @@ func (r *Runner) Run(ctx context.Context, target day.Target, langs []string, exa
 	return report, errors.Join(errs...)
 }
 
-func (r *Runner) runLanguage(ctx context.Context, adapter lang.Adapter, target day.Target, input []byte, expected map[int]string) (parts map[int]string, err error) {
+func (r *Runner) runLanguage(ctx context.Context, adapter lang.Adapter, target day.Target, input []byte, expected map[int]string, expectedTiming *TimingExpectation) (parts map[int]string, timings map[int]*lang.Timing, err error) {
 	prepared, err := adapter.Prepare(ctx, r.Root, target.Year, target.Day)
 	if err != nil {
 		fmt.Fprintf(r.Out, "%s %s\n", r.styleOut(ui.Language, fmt.Sprintf("%-6s", adapter.Name())), r.styleOut(ui.Error, "error"))
 		r.printIndented(err.Error())
-		return nil, errors.New("failed to prepare")
+		return nil, nil, errors.New("failed to prepare")
 	}
 	defer func() {
 		if closeErr := prepared.Close(); closeErr != nil && err == nil {
@@ -227,6 +249,8 @@ func (r *Runner) runLanguage(ctx context.Context, adapter lang.Adapter, target d
 
 	fmt.Fprintln(r.Out, r.styleOut(ui.Language, fmt.Sprintf("%-6s", adapter.Name())))
 	parts = make(map[int]string, 2)
+	timings = make(map[int]*lang.Timing, 2)
+	parseShown := false
 	var failures int
 	for part := 1; part <= 2; part++ {
 		result, runErr := prepared.RunPart(ctx, part, input)
@@ -243,19 +267,51 @@ func (r *Runner) runLanguage(ctx context.Context, adapter lang.Adapter, target d
 			continue
 		}
 		parts[part] = answer
-		fmt.Fprintf(r.Out, "  %s %s %s\n",
-			r.styleOut(ui.Bold, fmt.Sprintf("part %d:", part)),
-			answer,
-			r.styleOut(ui.Dim, "("+formatDuration(result.Duration)+")"),
-		)
+
+		partDuration := result.Duration
+		timing := result.Timing
+		if timing != nil {
+			partDuration = timing.Solve
+			timings[part] = timing
+		}
+
+		if r.ShowTiming && timing != nil && timing.HasParse && !parseShown {
+			fmt.Fprintf(r.Out, "  %s %s\n",
+				r.styleOut(ui.Bold, "parse:"),
+				r.styleOut(ui.Dim, formatDuration(timing.Parse)),
+			)
+			if expectedTiming != nil && expectedTiming.HasParse {
+				r.printTimingComparison(expectedTiming.Parse, timing.Parse)
+			}
+			parseShown = true
+		}
+
+		if r.ShowTiming {
+			fmt.Fprintf(r.Out, "  %s %s %s\n",
+				r.styleOut(ui.Bold, fmt.Sprintf("part %d:", part)),
+				answer,
+				r.styleOut(ui.Dim, "("+formatDuration(partDuration)+")"),
+			)
+		} else {
+			fmt.Fprintf(r.Out, "  %s %s\n",
+				r.styleOut(ui.Bold, fmt.Sprintf("part %d:", part)),
+				answer,
+			)
+		}
+
 		if saved, ok := expected[part]; ok {
 			r.printAssertion(saved, answer)
 		}
+		if r.ShowTiming && expectedTiming != nil {
+			if saved, ok := expectedTiming.Parts[part]; ok {
+				r.printTimingComparison(saved, partDuration)
+			}
+		}
 	}
 	if failures > 0 {
-		return parts, fmt.Errorf("%d part(s) failed", failures)
+		return parts, timings, fmt.Errorf("%d part(s) failed", failures)
 	}
-	return parts, nil
+	return parts, timings, nil
 }
 
 func (r *Runner) printAssertion(saved, actual string) {
@@ -264,6 +320,29 @@ func (r *Runner) printAssertion(saved, actual string) {
 		return
 	}
 	fmt.Fprintf(r.Out, "    saved %s != %s %s\n", saved, actual, r.styleOut(ui.Error, "(mismatch)"))
+}
+
+func (r *Runner) printTimingComparison(saved, current time.Duration) {
+	if saved <= 0 {
+		return
+	}
+	diff := current - saved
+	style := ui.Dim
+	verdict := "same"
+	switch {
+	case diff < 0:
+		style = ui.Success
+		verdict = "faster by " + formatDuration(-diff)
+	case diff > 0:
+		style = ui.Error
+		verdict = "slower by " + formatDuration(diff)
+	}
+	fmt.Fprintf(r.Out, "    %s saved %s -> %s %s\n",
+		r.styleOut(ui.Bold, "time:"),
+		formatDuration(saved),
+		formatDuration(current),
+		r.styleOut(style, "("+verdict+")"),
+	)
 }
 
 var ansiPattern = regexp.MustCompile(`\x1b\[[0-9;]*[A-Za-z]`)
@@ -302,8 +381,14 @@ func (r *Runner) isDayFile(name string, target day.Target, path string) bool {
 }
 
 func formatDuration(d time.Duration) string {
-	if d < time.Microsecond {
+	switch {
+	case d < time.Microsecond:
 		return d.String()
+	case d < time.Millisecond:
+		return d.Round(time.Nanosecond).String()
+	case d < time.Second:
+		return d.Round(time.Microsecond).String()
+	default:
+		return d.Round(time.Millisecond).String()
 	}
-	return d.Round(time.Microsecond).String()
 }

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAddLanguageIsIdempotent(t *testing.T) {
@@ -101,6 +102,43 @@ func TestResultsRoundTrip(t *testing.T) {
 	}
 	if _, ok := loaded.Result(2024, "js", 2, 2); ok {
 		t.Fatal("expected missing part 2")
+	}
+}
+
+func TestTimingRoundTrip(t *testing.T) {
+	root := t.TempDir()
+	cfg := New()
+	cfg.SetResult(2024, "go", 1, 1, "6")
+	cfg.SetResult(2024, "go", 1, 2, "3")
+	cfg.SetParseTiming(2024, "go", 1, 1453*time.Nanosecond)
+	cfg.SetTiming(2024, "go", 1, 1, 170*time.Nanosecond)
+	cfg.SetTiming(2024, "go", 1, 2, 100*time.Nanosecond)
+	if err := Save(root, cfg); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, want := range []string{"parse_ns = 1453", "part1_ns = 170", "part2_ns = 100"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("expected %q in:\n%s", want, text)
+		}
+	}
+
+	loaded, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := loaded.ParseTiming(2024, "go", 1); !ok || got != 1453*time.Nanosecond {
+		t.Fatalf("parse timing: %v, %v", got, ok)
+	}
+	if got, ok := loaded.Timing(2024, "go", 1, 1); !ok || got != 170*time.Nanosecond {
+		t.Fatalf("part 1 timing: %v, %v", got, ok)
+	}
+	if got, ok := loaded.Timing(2024, "go", 1, 2); !ok || got != 100*time.Nanosecond {
+		t.Fatalf("part 2 timing: %v, %v", got, ok)
 	}
 }
 

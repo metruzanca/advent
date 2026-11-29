@@ -40,11 +40,17 @@ Add languages with `advent init gleam` or `advent init js`, then use `--lang go,
 - `advent run`: run both parts.
 - `advent version`: print version information.
 
-Common flags: `--lang`, `--day`, `--year`, `--example`, `--watch`, `--save`. Without `--lang`, commands use `default_language` from `advent.toml`. `--day` defaults to today in December and `--year` to the current year.
+Common flags: `--lang`, `--day`, `--year`, `--example`, `--watch`, `--save`, `--time`. Without `--lang`, commands use `default_language` from `advent.toml`. `--day` defaults to today in December and `--year` to the current year.
 
 `--save` stores each successful part independently in `advent.toml`. If part 2 fails, part 1 is still saved.
 
 Without `--example`, `run` compares each part against its saved result and prints `saved X == Y (match)` or `saved X != Y (mismatch)`. This makes saved answers useful as refactoring checks.
+
+`--time` shows the `parse` step and both part timings. With `--save`, timings are stored next to the answers, and later `--time` runs show whether each timing is faster or slower:
+
+```toml
+1 = { part1 = '6', part2 = '3', parse_ns = 1453, part1_ns = 170, part2_ns = 100 }
+```
 
 `--example` runs `inputs/<year>/<day>.example.txt` instead of the puzzle input.
 

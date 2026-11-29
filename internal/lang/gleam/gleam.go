@@ -51,11 +51,30 @@ fn print_error(message: String) -> Nil
 @external(erlang, "advent_runtime_ffi", "exit")
 fn exit(code: Int) -> Nil
 
+@external(erlang, "advent_runtime_ffi", "monotonic_us")
+fn monotonic_us() -> Int
+
+@external(erlang, "advent_runtime_ffi", "emit_timing")
+fn emit_timing(parse_ns: Int, solve_ns: Int) -> Nil
+
 pub fn run(part1: fn(String) -> a, part2: fn(String) -> b) -> Nil {
   let input = read_stdin()
+  let solve_start = monotonic_us()
   case get_env("ADVENT_PART") {
-    "1" -> io.println(format_answer(part1(input)))
-    "2" -> io.println(format_answer(part2(input)))
+    "1" -> {
+      let answer = part1(input)
+      let elapsed = monotonic_us() - solve_start
+      let solve_ns = elapsed * 1000
+      emit_timing(-1, solve_ns)
+      io.println(format_answer(answer))
+    }
+    "2" -> {
+      let answer = part2(input)
+      let elapsed = monotonic_us() - solve_start
+      let solve_ns = elapsed * 1000
+      emit_timing(-1, solve_ns)
+      io.println(format_answer(answer))
+    }
     _ -> {
       print_error("ADVENT_PART must be 1 or 2")
       exit(1)
@@ -68,10 +87,27 @@ pub fn run_parsed(
   part1: fn(parsed) -> a,
   part2: fn(parsed) -> b,
 ) -> Nil {
-  let value = parse(read_stdin())
+  let input = read_stdin()
+  let parse_start = monotonic_us()
+  let value = parse(input)
+  let parse_elapsed = monotonic_us() - parse_start
+  let parse_ns = parse_elapsed * 1000
+  let solve_start = monotonic_us()
   case get_env("ADVENT_PART") {
-    "1" -> io.println(format_answer(part1(value)))
-    "2" -> io.println(format_answer(part2(value)))
+    "1" -> {
+      let answer = part1(value)
+      let solve_elapsed = monotonic_us() - solve_start
+      let solve_ns = solve_elapsed * 1000
+      emit_timing(parse_ns, solve_ns)
+      io.println(format_answer(answer))
+    }
+    "2" -> {
+      let answer = part2(value)
+      let solve_elapsed = monotonic_us() - solve_start
+      let solve_ns = solve_elapsed * 1000
+      emit_timing(parse_ns, solve_ns)
+      io.println(format_answer(answer))
+    }
     _ -> {
       print_error("ADVENT_PART must be 1 or 2")
       exit(1)
@@ -82,7 +118,7 @@ pub fn run_parsed(
 
 const ffiSource = `-module(advent_runtime_ffi).
 
--export([read_stdin/0, get_env/1, format_answer/1, print_error/1, exit/1]).
+-export([read_stdin/0, get_env/1, format_answer/1, print_error/1, exit/1, monotonic_us/0, emit_timing/2]).
 
 read_stdin() ->
     ok = io:setopts(standard_io, [binary]),
@@ -118,6 +154,18 @@ print_error(Message) ->
 
 exit(Code) ->
     erlang:halt(Code, [{flush, true}]).
+
+monotonic_us() ->
+    erlang:monotonic_time(microsecond).
+
+emit_timing(ParseNs, SolveNs) ->
+    case os:getenv("ADVENT_TIME") of
+        "1" ->
+            io:format(standard_error, "ADVENT_TIMING parse_ns=~p solve_ns=~p~n", [ParseNs, SolveNs]),
+            nil;
+        _ ->
+            nil
+    end.
 `
 
 const daySource = `pub fn part1(input: String) -> Int {
@@ -173,17 +221,17 @@ func (a *Adapter) Init(ctx context.Context, root string) (lang.ScaffoldResult, e
 	if _, err := a.ensureSupportToml(p); err != nil {
 		return result, err
 	}
-	created, err = fsutil.WriteIfMissing(p.GleamRuntimeFile(), []byte(runtimeSource), 0o644)
+	changed, err := fsutil.WriteIfChanged(p.GleamRuntimeFile(), []byte(runtimeSource), 0o644)
 	if err != nil {
 		return result, err
 	}
-	result.Add(p.GleamRuntimeFile(), created)
+	result.Add(p.GleamRuntimeFile(), changed)
 
-	created, err = fsutil.WriteIfMissing(p.GleamRuntimeFFI(), []byte(ffiSource), 0o644)
+	changed, err = fsutil.WriteIfChanged(p.GleamRuntimeFFI(), []byte(ffiSource), 0o644)
 	if err != nil {
 		return result, err
 	}
-	result.Add(p.GleamRuntimeFFI(), created)
+	result.Add(p.GleamRuntimeFFI(), changed)
 	return result, nil
 }
 
@@ -372,19 +420,21 @@ func (p *prepared) RunPart(ctx context.Context, part int, input []byte) (lang.Ru
 	cmd := exec.CommandContext(ctx, "gleam", "run", "--no-print-progress", "-m", p.module)
 	cmd.Dir = p.root
 	cmd.Stdin = bytes.NewReader(input)
-	cmd.Env = append(os.Environ(), "ADVENT_PART="+strconv.Itoa(part))
+	cmd.Env = append(os.Environ(), "ADVENT_PART="+strconv.Itoa(part), "ADVENT_TIME=1")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	start := time.Now()
 	err := cmd.Run()
+	timing, cleanStderr := lang.ParseTiming(stderr.String())
 	result := lang.RunResult{
 		Stdout:   stdout.String(),
-		Stderr:   stderr.String(),
+		Stderr:   cleanStderr,
 		Duration: time.Since(start),
+		Timing:   timing,
 	}
 	if err != nil {
-		msg := strings.TrimSpace(stderr.String())
+		msg := strings.TrimSpace(cleanStderr)
 		if msg == "" {
 			msg = strings.TrimSpace(stdout.String())
 		}

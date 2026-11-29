@@ -27,6 +27,7 @@ type RunResult struct {
 	Stdout   string
 	Stderr   string
 	Duration time.Duration
+	Timing   *Timing
 }
 
 type Prepared interface {

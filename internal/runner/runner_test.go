@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/metruzanca/advent/internal/aoc"
 	"github.com/metruzanca/advent/internal/day"
@@ -125,9 +126,11 @@ func TestRunRejectsEmptyInput(t *testing.T) {
 }
 
 type fakeAdapter struct {
-	name     string
-	outputs  map[int]string
-	failPart int
+	name      string
+	outputs   map[int]string
+	timings   map[int]*lang.Timing
+	durations map[int]time.Duration
+	failPart  int
 }
 
 func (f *fakeAdapter) Name() string { return f.name }
@@ -141,21 +144,32 @@ func (f *fakeAdapter) Scaffold(context.Context, string, int, int) (lang.Scaffold
 }
 
 func (f *fakeAdapter) Prepare(context.Context, string, int, int) (lang.Prepared, error) {
-	return &fakePrepared{outputs: f.outputs, failPart: f.failPart}, nil
+	return &fakePrepared{
+		outputs:   f.outputs,
+		timings:   f.timings,
+		durations: f.durations,
+		failPart:  f.failPart,
+	}, nil
 }
 
 func (f *fakeAdapter) WatchTargets(string, int, int) []string { return nil }
 
 type fakePrepared struct {
-	outputs  map[int]string
-	failPart int
+	outputs   map[int]string
+	timings   map[int]*lang.Timing
+	durations map[int]time.Duration
+	failPart  int
 }
 
 func (p *fakePrepared) RunPart(_ context.Context, part int, _ []byte) (lang.RunResult, error) {
 	if part == p.failPart {
 		return lang.RunResult{}, errors.New("boom")
 	}
-	return lang.RunResult{Stdout: p.outputs[part]}, nil
+	return lang.RunResult{
+		Stdout:   p.outputs[part],
+		Timing:   p.timings[part],
+		Duration: p.durations[part],
+	}, nil
 }
 
 func (p *fakePrepared) Close() error { return nil }
@@ -214,6 +228,136 @@ func TestRunShowsSavedAssertions(t *testing.T) {
 	}
 	if !strings.Contains(output, "saved 99 != 22 (mismatch)") {
 		t.Fatalf("missing mismatch assertion:\n%s", output)
+	}
+}
+
+func TestRunShowsTimings(t *testing.T) {
+	root := t.TempDir()
+	p := paths.New(root)
+	if err := os.MkdirAll(filepath.Dir(p.InputFile(2024, 1)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p.InputFile(2024, 1), []byte("input\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	adapter := &fakeAdapter{
+		name:    "go",
+		outputs: map[int]string{1: "11", 2: "22"},
+		timings: map[int]*lang.Timing{
+			1: {Parse: 5 * time.Millisecond, Solve: 10 * time.Millisecond, HasParse: true},
+			2: {Parse: 6 * time.Millisecond, Solve: 20 * time.Millisecond, HasParse: true},
+		},
+	}
+	var out bytes.Buffer
+	r := &Runner{
+		Root:       root,
+		Paths:      p,
+		Adapters:   map[string]lang.Adapter{"go": adapter},
+		Out:        &out,
+		Err:        io.Discard,
+		ShowTiming: true,
+	}
+	if _, err := r.Run(context.Background(), day.Target{Year: 2024, Day: 1}, []string{"go"}, false); err != nil {
+		t.Fatal(err)
+	}
+	output := out.String()
+	for _, want := range []string{"parse: 5ms", "part 1: 11 (10ms)", "part 2: 22 (20ms)"} {
+		if !strings.Contains(output, want) {
+			t.Fatalf("missing %q:\n%s", want, output)
+		}
+	}
+	if strings.Count(output, "parse:") != 1 {
+		t.Fatalf("parse timing should be shown once:\n%s", output)
+	}
+	if strings.Contains(output, "parse: 6ms") {
+		t.Fatalf("second parse timing should not be shown:\n%s", output)
+	}
+}
+
+func TestRunHidesTimingsByDefault(t *testing.T) {
+	root := t.TempDir()
+	p := paths.New(root)
+	if err := os.MkdirAll(filepath.Dir(p.InputFile(2024, 1)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p.InputFile(2024, 1), []byte("input\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	adapter := &fakeAdapter{
+		name:    "go",
+		outputs: map[int]string{1: "11", 2: "22"},
+		timings: map[int]*lang.Timing{
+			1: {Parse: 5 * time.Millisecond, Solve: 10 * time.Millisecond, HasParse: true},
+			2: {Parse: 6 * time.Millisecond, Solve: 20 * time.Millisecond, HasParse: true},
+		},
+	}
+	var out bytes.Buffer
+	r := &Runner{
+		Root:     root,
+		Paths:    p,
+		Adapters: map[string]lang.Adapter{"go": adapter},
+		Out:      &out,
+		Err:      io.Discard,
+	}
+	if _, err := r.Run(context.Background(), day.Target{Year: 2024, Day: 1}, []string{"go"}, false); err != nil {
+		t.Fatal(err)
+	}
+	output := out.String()
+	for _, unwanted := range []string{"parse:", "(10ms)", "(20ms)"} {
+		if strings.Contains(output, unwanted) {
+			t.Fatalf("unexpected %q:\n%s", unwanted, output)
+		}
+	}
+}
+
+func TestRunTimingComparisons(t *testing.T) {
+	root := t.TempDir()
+	p := paths.New(root)
+	if err := os.MkdirAll(filepath.Dir(p.InputFile(2024, 1)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p.InputFile(2024, 1), []byte("input\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	adapter := &fakeAdapter{
+		name:    "go",
+		outputs: map[int]string{1: "11", 2: "22"},
+		timings: map[int]*lang.Timing{
+			1: {Parse: 5 * time.Millisecond, Solve: 10 * time.Millisecond, HasParse: true},
+			2: {Parse: 6 * time.Millisecond, Solve: 20 * time.Millisecond, HasParse: true},
+		},
+	}
+	var out bytes.Buffer
+	r := &Runner{
+		Root:       root,
+		Paths:      p,
+		Adapters:   map[string]lang.Adapter{"go": adapter},
+		Out:        &out,
+		Err:        io.Discard,
+		ShowTiming: true,
+		ExpectedTiming: map[string]TimingExpectation{
+			"go": {
+				Parse:    4 * time.Millisecond,
+				HasParse: true,
+				Parts: map[int]time.Duration{
+					1: 12 * time.Millisecond,
+					2: 15 * time.Millisecond,
+				},
+			},
+		},
+	}
+	if _, err := r.Run(context.Background(), day.Target{Year: 2024, Day: 1}, []string{"go"}, false); err != nil {
+		t.Fatal(err)
+	}
+	output := out.String()
+	for _, want := range []string{
+		"time: saved 4ms -> 5ms (slower by 1ms)",
+		"time: saved 12ms -> 10ms (faster by 2ms)",
+		"time: saved 15ms -> 20ms (slower by 5ms)",
+	} {
+		if !strings.Contains(output, want) {
+			t.Fatalf("missing %q:\n%s", want, output)
+		}
 	}
 }
 

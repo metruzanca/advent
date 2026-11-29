@@ -109,6 +109,12 @@ export function part2(values) {
 	if strings.TrimSpace(result.Stdout) != "6" {
 		t.Fatalf("got %q", result.Stdout)
 	}
+	if result.Timing == nil || !result.Timing.HasParse {
+		t.Fatalf("expected parse timing, got %+v", result.Timing)
+	}
+	if result.Timing.Solve <= 0 {
+		t.Fatalf("expected solve timing, got %+v", result.Timing)
+	}
 }
 
 func TestRunIntegrationWithoutParse(t *testing.T) {
@@ -138,6 +144,12 @@ export function part2(input) { return input.split("\n").length; }
 	}
 	if strings.TrimSpace(result.Stdout) != "3" {
 		t.Fatalf("got %q", result.Stdout)
+	}
+	if result.Timing == nil || result.Timing.HasParse {
+		t.Fatalf("expected timing without parse, got %+v", result.Timing)
+	}
+	if result.Timing.Solve <= 0 {
+		t.Fatalf("expected solve timing, got %+v", result.Timing)
 	}
 }
 

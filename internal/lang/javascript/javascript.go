@@ -40,7 +40,8 @@ if (part !== "1" && part !== "2") {
 const input = readFileSync(0, "utf8");
 const moduleURL = pathToFileURL(resolve(dayFile)).href;
 const mod = await import(moduleURL);
-const parse = typeof mod.parse === "function" ? mod.parse : (value) => value;
+const hasParse = typeof mod.parse === "function";
+const parse = hasParse ? mod.parse : (value) => value;
 const fn = part === "1" ? mod.part1 : mod.part2;
 
 if (typeof fn !== "function") {
@@ -49,8 +50,16 @@ if (typeof fn !== "function") {
 }
 
 try {
-  const value = await parse(input);
+  const parseStart = process.hrtime.bigint();
+  const value = hasParse ? await parse(input) : input;
+  const solveStart = process.hrtime.bigint();
   const result = await fn(value);
+  const solveEnd = process.hrtime.bigint();
+  if (process.env.ADVENT_TIME === "1") {
+    const parseNs = hasParse ? (solveStart - parseStart).toString() : "-1";
+    const solveNs = (solveEnd - solveStart).toString();
+    console.error("ADVENT_TIMING parse_ns=" + parseNs + " solve_ns=" + solveNs);
+  }
   if (result === undefined) {
     console.error("part" + part + " returned undefined");
     process.exit(1);
@@ -105,11 +114,11 @@ func (a *Adapter) Init(ctx context.Context, root string) (lang.ScaffoldResult, e
 	}
 	result.Add(p.SupportGitignore(), created)
 
-	created, err = fsutil.WriteIfMissing(p.JSRuntimeFile(), []byte(runtimeSource), 0o644)
+	changed, err := fsutil.WriteIfChanged(p.JSRuntimeFile(), []byte(runtimeSource), 0o644)
 	if err != nil {
 		return result, err
 	}
-	result.Add(p.JSRuntimeFile(), created)
+	result.Add(p.JSRuntimeFile(), changed)
 	return result, nil
 }
 
@@ -188,19 +197,21 @@ func (p *prepared) RunPart(ctx context.Context, part int, input []byte) (lang.Ru
 	cmd := exec.CommandContext(ctx, "node", p.runtime, p.dayFile, strconv.Itoa(part))
 	cmd.Dir = p.root
 	cmd.Stdin = bytes.NewReader(input)
-	cmd.Env = append(os.Environ(), "ADVENT_PART="+strconv.Itoa(part))
+	cmd.Env = append(os.Environ(), "ADVENT_PART="+strconv.Itoa(part), "ADVENT_TIME=1")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	start := time.Now()
 	err := cmd.Run()
+	timing, cleanStderr := lang.ParseTiming(stderr.String())
 	result := lang.RunResult{
 		Stdout:   stdout.String(),
-		Stderr:   stderr.String(),
+		Stderr:   cleanStderr,
 		Duration: time.Since(start),
+		Timing:   timing,
 	}
 	if err != nil {
-		msg := strings.TrimSpace(stderr.String())
+		msg := strings.TrimSpace(cleanStderr)
 		if msg == "" {
 			msg = strings.TrimSpace(stdout.String())
 		}

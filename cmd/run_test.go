@@ -6,9 +6,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/metruzanca/advent/internal/config"
 	"github.com/metruzanca/advent/internal/day"
+	"github.com/metruzanca/advent/internal/lang"
 	"github.com/metruzanca/advent/internal/runner"
 	"github.com/metruzanca/advent/internal/ui"
 )
@@ -33,6 +35,117 @@ func TestSavedExpectations(t *testing.T) {
 	}
 }
 
+func TestSavedTimingExpectations(t *testing.T) {
+	cfg := config.New()
+	cfg.SetTiming(2024, "go", 1, 1, 10*time.Millisecond)
+	cfg.SetTiming(2024, "go", 1, 2, 20*time.Millisecond)
+	cfg.SetParseTiming(2024, "go", 1, 5*time.Millisecond)
+	cfg.SetTiming(2024, "js", 1, 1, 7*time.Millisecond)
+
+	got := savedTimingExpectations(cfg, day.Target{Year: 2024, Day: 1}, []string{"go", "js", "gleam"})
+	if !got["go"].HasParse || got["go"].Parse != 5*time.Millisecond {
+		t.Fatalf("go parse: %+v", got)
+	}
+	if got["go"].Parts[1] != 10*time.Millisecond || got["go"].Parts[2] != 20*time.Millisecond {
+		t.Fatalf("go parts: %+v", got)
+	}
+	if got["js"].Parts[1] != 7*time.Millisecond {
+		t.Fatalf("js parts: %+v", got)
+	}
+	if _, ok := got["gleam"]; ok {
+		t.Fatalf("gleam should be absent: %+v", got)
+	}
+}
+
+func TestSaveResultsWithTimings(t *testing.T) {
+	root := t.TempDir()
+	cfg := config.New()
+	cfg.AddLanguage("go")
+	report := runner.Report{
+		Results: map[string]map[int]string{"go": {1: "11", 2: "22"}},
+		Timings: map[string]map[int]*lang.Timing{
+			"go": {
+				1: {Parse: 5 * time.Millisecond, Solve: 10 * time.Millisecond, HasParse: true},
+				2: {Parse: 6 * time.Millisecond, Solve: 20 * time.Millisecond, HasParse: true},
+			},
+		},
+	}
+	var out, errOut bytes.Buffer
+	u := ui.New(&out, &errOut, ui.Never)
+	if err := saveResults(root, cfg, day.Target{Year: 2024, Day: 1}, report, u, true); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded, err := config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := loaded.ParseTiming(2024, "go", 1); !ok || got != 5*time.Millisecond {
+		t.Fatalf("parse timing: %v, %v", got, ok)
+	}
+	if got, ok := loaded.Timing(2024, "go", 1, 1); !ok || got != 10*time.Millisecond {
+		t.Fatalf("part 1 timing: %v, %v", got, ok)
+	}
+	if got, ok := loaded.Timing(2024, "go", 1, 2); !ok || got != 20*time.Millisecond {
+		t.Fatalf("part 2 timing: %v, %v", got, ok)
+	}
+	if !strings.Contains(out.String(), "+ timings") {
+		t.Fatalf("unexpected stdout: %s", out.String())
+	}
+}
+
+func TestSaveResultsWithoutTimePreservesTimings(t *testing.T) {
+	root := t.TempDir()
+	cfg := config.New()
+	cfg.AddLanguage("go")
+	cfg.SetTiming(2024, "go", 1, 1, 10*time.Millisecond)
+	report := runner.Report{
+		Results: map[string]map[int]string{"go": {1: "11"}},
+		Timings: map[string]map[int]*lang.Timing{
+			"go": {1: {Solve: 20 * time.Millisecond}},
+		},
+	}
+	var out, errOut bytes.Buffer
+	u := ui.New(&out, &errOut, ui.Never)
+	if err := saveResults(root, cfg, day.Target{Year: 2024, Day: 1}, report, u, false); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded, err := config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := loaded.Timing(2024, "go", 1, 1); !ok || got != 10*time.Millisecond {
+		t.Fatalf("timing should be preserved: %v, %v", got, ok)
+	}
+}
+
+func TestSaveResultsClearsParseTimingWhenParseIsGone(t *testing.T) {
+	root := t.TempDir()
+	cfg := config.New()
+	cfg.AddLanguage("go")
+	cfg.SetParseTiming(2024, "go", 1, 10*time.Millisecond)
+	report := runner.Report{
+		Results: map[string]map[int]string{"go": {1: "11"}},
+		Timings: map[string]map[int]*lang.Timing{
+			"go": {1: {Solve: 20 * time.Millisecond}},
+		},
+	}
+	var out, errOut bytes.Buffer
+	u := ui.New(&out, &errOut, ui.Never)
+	if err := saveResults(root, cfg, day.Target{Year: 2024, Day: 1}, report, u, true); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded, err := config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := loaded.ParseTiming(2024, "go", 1); ok {
+		t.Fatalf("parse timing should be cleared, got %v", got)
+	}
+}
+
 func TestSaveResultsSavesSuccessfulParts(t *testing.T) {
 	root := t.TempDir()
 	cfg := config.New()
@@ -47,7 +160,7 @@ func TestSaveResultsSavesSuccessfulParts(t *testing.T) {
 	}}
 	var out, errOut bytes.Buffer
 	u := ui.New(&out, &errOut, ui.Never)
-	if err := saveResults(root, cfg, target, report, u); err != nil {
+	if err := saveResults(root, cfg, target, report, u, false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -95,7 +208,7 @@ func TestSaveResultsPreservesPreviouslySavedPart(t *testing.T) {
 	var out, errOut bytes.Buffer
 	u := ui.New(&out, &errOut, ui.Never)
 	report := runner.Report{Results: map[string]map[int]string{"go": {1: "new1"}}}
-	if err := saveResults(root, cfg, day.Target{Year: 2024, Day: 1}, report, u); err != nil {
+	if err := saveResults(root, cfg, day.Target{Year: 2024, Day: 1}, report, u, false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -118,7 +231,7 @@ func TestSaveResultsWithNoSuccessfulParts(t *testing.T) {
 	report := runner.Report{Results: map[string]map[int]string{}}
 	var out, errOut bytes.Buffer
 	u := ui.New(&out, &errOut, ui.Never)
-	if err := saveResults(root, cfg, day.Target{Year: 2024, Day: 1}, report, u); err != nil {
+	if err := saveResults(root, cfg, day.Target{Year: 2024, Day: 1}, report, u, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(root, config.FileName)); !os.IsNotExist(err) {
@@ -139,7 +252,7 @@ func TestSaveResultsAlwaysUsesANSI(t *testing.T) {
 	report := runner.Report{Results: map[string]map[int]string{"go": {1: "11"}}}
 	var out, errOut bytes.Buffer
 	u := ui.New(&out, &errOut, ui.Always)
-	if err := saveResults(root, cfg, day.Target{Year: 2024, Day: 1}, report, u); err != nil {
+	if err := saveResults(root, cfg, day.Target{Year: 2024, Day: 1}, report, u, false); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "\x1b[") {

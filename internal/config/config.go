@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/pelletier/go-toml/v2"
 
@@ -17,8 +18,11 @@ import (
 const FileName = "advent.toml"
 
 type DayResult struct {
-	Part1 string `toml:"part1,omitempty"`
-	Part2 string `toml:"part2,omitempty"`
+	Part1   string `toml:"part1,omitempty"`
+	Part2   string `toml:"part2,omitempty"`
+	ParseNS int64  `toml:"parse_ns,omitempty"`
+	Part1NS int64  `toml:"part1_ns,omitempty"`
+	Part2NS int64  `toml:"part2_ns,omitempty"`
 }
 
 // MarshalTOML keeps each day's result on one compact line, matching the
@@ -40,6 +44,15 @@ func (d DayResult) MarshalTOML() ([]byte, error) {
 			return nil, err
 		}
 		parts = append(parts, "part2 = "+quoted)
+	}
+	if d.ParseNS > 0 {
+		parts = append(parts, "parse_ns = "+strconv.FormatInt(d.ParseNS, 10))
+	}
+	if d.Part1NS > 0 {
+		parts = append(parts, "part1_ns = "+strconv.FormatInt(d.Part1NS, 10))
+	}
+	if d.Part2NS > 0 {
+		parts = append(parts, "part2_ns = "+strconv.FormatInt(d.Part2NS, 10))
 	}
 	if len(parts) == 0 {
 		return []byte("{}"), nil
@@ -157,11 +170,7 @@ func (c Config) HasLanguage(name string) bool {
 	return false
 }
 
-// SetResult stores one part's answer for a year, language, and day.
-func (c *Config) SetResult(year int, lang string, day, part int, answer string) {
-	if part != 1 && part != 2 {
-		return
-	}
+func (c *Config) updateResult(year int, lang string, day int, update func(*DayResult)) {
 	lang = NormalizeLanguage(lang)
 	if c.Results == nil {
 		c.Results = make(map[string]map[string]map[string]DayResult)
@@ -175,26 +184,62 @@ func (c *Config) SetResult(year int, lang string, day, part int, answer string) 
 	}
 	dayKey := strconv.Itoa(day)
 	result := c.Results[yearKey][lang][dayKey]
-	if part == 1 {
-		result.Part1 = answer
-	} else {
-		result.Part2 = answer
-	}
+	update(&result)
 	c.Results[yearKey][lang][dayKey] = result
+}
+
+// SetResult stores one part's answer for a year, language, and day.
+func (c *Config) SetResult(year int, lang string, day, part int, answer string) {
+	if part != 1 && part != 2 {
+		return
+	}
+	c.updateResult(year, lang, day, func(result *DayResult) {
+		if part == 1 {
+			result.Part1 = answer
+		} else {
+			result.Part2 = answer
+		}
+	})
+}
+
+// SetTiming stores one part's runtime.
+func (c *Config) SetTiming(year int, lang string, day, part int, duration time.Duration) {
+	if part != 1 && part != 2 {
+		return
+	}
+	c.updateResult(year, lang, day, func(result *DayResult) {
+		if part == 1 {
+			result.Part1NS = duration.Nanoseconds()
+		} else {
+			result.Part2NS = duration.Nanoseconds()
+		}
+	})
+}
+
+// SetParseTiming stores the parse step runtime. A zero duration clears it.
+func (c *Config) SetParseTiming(year int, lang string, day int, duration time.Duration) {
+	c.updateResult(year, lang, day, func(result *DayResult) {
+		result.ParseNS = duration.Nanoseconds()
+	})
+}
+
+func (c Config) dayResult(year int, lang string, day int) (DayResult, bool) {
+	lang = NormalizeLanguage(lang)
+	yearResults, ok := c.Results[strconv.Itoa(year)]
+	if !ok {
+		return DayResult{}, false
+	}
+	langResults, ok := yearResults[lang]
+	if !ok {
+		return DayResult{}, false
+	}
+	result, ok := langResults[strconv.Itoa(day)]
+	return result, ok
 }
 
 // Result returns one part's saved answer.
 func (c Config) Result(year int, lang string, day, part int) (string, bool) {
-	lang = NormalizeLanguage(lang)
-	yearResults, ok := c.Results[strconv.Itoa(year)]
-	if !ok {
-		return "", false
-	}
-	langResults, ok := yearResults[lang]
-	if !ok {
-		return "", false
-	}
-	result, ok := langResults[strconv.Itoa(day)]
+	result, ok := c.dayResult(year, lang, day)
 	if !ok {
 		return "", false
 	}
@@ -205,6 +250,36 @@ func (c Config) Result(year int, lang string, day, part int) (string, bool) {
 		return result.Part2, result.Part2 != ""
 	}
 	return "", false
+}
+
+// Timing returns one part's saved runtime.
+func (c Config) Timing(year int, lang string, day, part int) (time.Duration, bool) {
+	result, ok := c.dayResult(year, lang, day)
+	if !ok {
+		return 0, false
+	}
+	var ns int64
+	switch part {
+	case 1:
+		ns = result.Part1NS
+	case 2:
+		ns = result.Part2NS
+	default:
+		return 0, false
+	}
+	if ns <= 0 {
+		return 0, false
+	}
+	return time.Duration(ns), true
+}
+
+// ParseTiming returns the saved parse step runtime.
+func (c Config) ParseTiming(year int, lang string, day int) (time.Duration, bool) {
+	result, ok := c.dayResult(year, lang, day)
+	if !ok || result.ParseNS <= 0 {
+		return 0, false
+	}
+	return time.Duration(result.ParseNS), true
 }
 
 func NormalizeLanguage(name string) string {

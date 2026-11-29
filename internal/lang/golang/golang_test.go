@@ -197,6 +197,12 @@ func Part2(values []int) int { return len(values) }
 	if strings.TrimSpace(result.Stdout) != "6" {
 		t.Fatalf("got %q", result.Stdout)
 	}
+	if result.Timing == nil || !result.Timing.HasParse {
+		t.Fatalf("expected parse timing, got %+v", result.Timing)
+	}
+	if result.Timing.Solve <= 0 {
+		t.Fatalf("expected solve timing, got %+v", result.Timing)
+	}
 	result, err = prepared.RunPart(context.Background(), 2, []byte("1 2 3\n"))
 	if err != nil {
 		t.Fatal(err)
