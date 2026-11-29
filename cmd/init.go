@@ -9,6 +9,7 @@ import (
 
 	"github.com/metruzanca/advent/internal/config"
 	"github.com/metruzanca/advent/internal/lang/registry"
+	"github.com/metruzanca/advent/internal/paths"
 )
 
 var initCmd = &cobra.Command{
@@ -37,7 +38,11 @@ var initCmd = &cobra.Command{
 		}
 		adapter := registry.All()[name]
 		result, err := adapter.Init(cmd.Context(), root)
+		p := paths.New(root)
 		for _, path := range result.Created {
+			if p.IsSupport(path) {
+				continue
+			}
 			fmt.Fprintf(cmd.OutOrStdout(), "created %s\n", rel(root, path))
 		}
 		if err != nil {

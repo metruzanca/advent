@@ -4,9 +4,11 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/metruzanca/advent/internal/lang"
 	"github.com/metruzanca/advent/internal/paths"
 )
 
@@ -17,13 +19,13 @@ func TestInitAndScaffold(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := paths.New(root)
-	for _, path := range []string{p.GleamToml(), p.GleamRuntimeFile(), p.GleamRuntimeFFI(), p.GleamDayFile(2024, 1)} {
-		if strings.HasSuffix(path, "day_01.gleam") {
-			continue
-		}
+	for _, path := range []string{p.GleamToml(), p.GleamSupportToml(), p.GleamRuntimeFile(), p.GleamRuntimeFFI(), p.SupportGitignore()} {
 		if _, err := os.Stat(path); err != nil {
 			t.Fatalf("missing %s: %v", path, err)
 		}
+	}
+	if _, err := os.Stat(filepath.Join(p.GleamSrcDir(), "advent_runtime.gleam")); !os.IsNotExist(err) {
+		t.Fatal("visible runtime should not exist")
 	}
 
 	result, err := a.Scaffold(context.Background(), root, 2024, 1)
@@ -37,8 +39,15 @@ func TestInitAndScaffold(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !strings.Contains(string(runner), "import aoc_2024/day_01") {
+		t.Fatalf("unexpected runner import:\n%s", runner)
+	}
 	if !strings.Contains(string(runner), "advent_runtime.run(day_01.part1, day_01.part2)") {
 		t.Fatalf("unexpected runner:\n%s", runner)
+	}
+	supportToml, _ := os.ReadFile(p.GleamSupportToml())
+	if !strings.Contains(string(supportToml), `advent = { path = "../../gleam" }`) {
+		t.Fatalf("unexpected support gleam.toml:\n%s", supportToml)
 	}
 	if len(result.Created) == 0 {
 		t.Fatal("expected created files")
@@ -68,6 +77,20 @@ pub fn part2(input: List(Int)) -> Int { todo }
 	runner, _ := os.ReadFile(p.GleamRunnerFile(2024, 1))
 	if !strings.Contains(string(runner), "advent_runtime.run_parsed(day_01.parse, day_01.part1, day_01.part2)") {
 		t.Fatalf("unexpected runner:\n%s", runner)
+	}
+}
+
+func TestOldLayoutDetected(t *testing.T) {
+	root := t.TempDir()
+	p := paths.New(root)
+	if err := os.MkdirAll(p.GleamSrcDir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(p.GleamSrcDir(), "advent_runtime.gleam"), []byte("pub fn run() { Nil }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New().Init(context.Background(), root); !lang.IsOldLayout(err) {
+		t.Fatalf("got %v, want old layout error", err)
 	}
 }
 

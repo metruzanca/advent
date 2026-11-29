@@ -62,6 +62,9 @@ func (r *Runner) Scaffold(ctx context.Context, target day.Target, langs []string
 			continue
 		}
 		for _, path := range result.Created {
+			if r.Paths.IsSupport(path) {
+				continue
+			}
 			fmt.Fprintf(r.Out, "  %-6s wrote    %s\n", name, r.rel(path))
 		}
 		for _, path := range result.Skipped {
@@ -234,9 +237,9 @@ func (r *Runner) isDayFile(name string, target day.Target, path string) bool {
 	p := r.Paths
 	switch name {
 	case "go":
-		return path == p.GoSolutionFile(target.Year, target.Day) || path == p.GoMainFile(target.Year, target.Day)
+		return path == p.GoSolutionFile(target.Year, target.Day)
 	case "gleam":
-		return path == p.GleamDayFile(target.Year, target.Day) || path == p.GleamRunnerFile(target.Year, target.Day)
+		return path == p.GleamDayFile(target.Year, target.Day)
 	case "js":
 		return path == p.JSDayFile(target.Year, target.Day)
 	default:

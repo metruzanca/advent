@@ -2,7 +2,9 @@ package paths
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
+	"strings"
 )
 
 type Paths struct {
@@ -37,28 +39,69 @@ func (p Paths) ExampleFile(year, day int) string {
 	return filepath.Join(p.YearInputsDir(year), fmt.Sprintf("%02d.example.txt", day))
 }
 
-func (p Paths) GoDayDir(year, day int) string {
-	return filepath.Join(p.Go, fmt.Sprintf("aoc%d", year), fmt.Sprintf("day%02d", day))
+// SupportDir is the hidden directory that holds all generated runner code.
+func (p Paths) SupportDir() string {
+	return filepath.Join(p.Root, ".advent")
 }
 
-func (p Paths) GoMainFile(year, day int) string {
-	return filepath.Join(p.GoDayDir(year, day), "main.go")
+func (p Paths) SupportGitignore() string {
+	return filepath.Join(p.SupportDir(), ".gitignore")
+}
+
+func (p Paths) IsSupport(path string) bool {
+	rel, err := filepath.Rel(p.SupportDir(), path)
+	if err != nil {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator))
+}
+
+func (p Paths) GoDayDir(year, day int) string {
+	return filepath.Join(p.Go, fmt.Sprintf("aoc%d", year), fmt.Sprintf("day%02d", day))
 }
 
 func (p Paths) GoSolutionFile(year, day int) string {
 	return filepath.Join(p.GoDayDir(year, day), "solution.go")
 }
 
+func (p Paths) GoPackageName(day int) string {
+	return fmt.Sprintf("day%02d", day)
+}
+
+func (p Paths) GoModFile() string {
+	return filepath.Join(p.Go, "go.mod")
+}
+
+func (p Paths) GoSupportDir() string {
+	return filepath.Join(p.SupportDir(), "go")
+}
+
+func (p Paths) GoSupportModFile() string {
+	return filepath.Join(p.GoSupportDir(), "go.mod")
+}
+
+func (p Paths) GoSupportSumFile() string {
+	return filepath.Join(p.GoSupportDir(), "go.sum")
+}
+
 func (p Paths) GoRuntimeDir() string {
-	return filepath.Join(p.Go, "internal", "aocrun")
+	return filepath.Join(p.GoSupportDir(), "aocrun")
 }
 
 func (p Paths) GoRuntimeFile() string {
 	return filepath.Join(p.GoRuntimeDir(), "aocrun.go")
 }
 
-func (p Paths) GoModFile() string {
-	return filepath.Join(p.Go, "go.mod")
+func (p Paths) GoMainDir(year, day int) string {
+	return filepath.Join(p.GoSupportDir(), "cmd", fmt.Sprintf("%d_%02d", year, day))
+}
+
+func (p Paths) GoMainFile(year, day int) string {
+	return filepath.Join(p.GoMainDir(year, day), "main.go")
+}
+
+func (p Paths) GoMainPackage(year, day int) string {
+	return fmt.Sprintf("./cmd/%d_%02d", year, day)
 }
 
 func (p Paths) GleamDayFile(year, day int) string {
@@ -69,48 +112,72 @@ func (p Paths) GleamDayModule(year, day int) string {
 	return fmt.Sprintf("aoc_%d/day_%02d", year, day)
 }
 
-func (p Paths) GleamRunnerFile(year, day int) string {
-	return filepath.Join(p.Gleam, "src", fmt.Sprintf("advent_runner_%d_%02d.gleam", year, day))
-}
-
 func (p Paths) GleamRunnerModule(year, day int) string {
 	return fmt.Sprintf("advent_runner_%d_%02d", year, day)
-}
-
-func (p Paths) GleamRuntimeFile() string {
-	return filepath.Join(p.Gleam, "src", "advent_runtime.gleam")
-}
-
-func (p Paths) GleamRuntimeFFI() string {
-	return filepath.Join(p.Gleam, "src", "advent_runtime_ffi.erl")
 }
 
 func (p Paths) GleamToml() string {
 	return filepath.Join(p.Gleam, "gleam.toml")
 }
 
+func (p Paths) GleamManifest() string {
+	return filepath.Join(p.Gleam, "manifest.toml")
+}
+
 func (p Paths) GleamSrcDir() string {
 	return filepath.Join(p.Gleam, "src")
+}
+
+func (p Paths) GleamSupportDir() string {
+	return filepath.Join(p.SupportDir(), "gleam")
+}
+
+func (p Paths) GleamSupportToml() string {
+	return filepath.Join(p.GleamSupportDir(), "gleam.toml")
+}
+
+func (p Paths) GleamSupportManifest() string {
+	return filepath.Join(p.GleamSupportDir(), "manifest.toml")
+}
+
+func (p Paths) GleamSupportSrcDir() string {
+	return filepath.Join(p.GleamSupportDir(), "src")
+}
+
+func (p Paths) GleamRuntimeFile() string {
+	return filepath.Join(p.GleamSupportSrcDir(), "advent_runtime.gleam")
+}
+
+func (p Paths) GleamRuntimeFFI() string {
+	return filepath.Join(p.GleamSupportSrcDir(), "advent_runtime_ffi.erl")
+}
+
+func (p Paths) GleamRunnerFile(year, day int) string {
+	return filepath.Join(p.GleamSupportSrcDir(), fmt.Sprintf("advent_runner_%d_%02d.gleam", year, day))
+}
+
+func (p Paths) GleamSupportHash() string {
+	return filepath.Join(p.GleamSupportDir(), ".user-deps-hash")
 }
 
 func (p Paths) JSDayFile(year, day int) string {
 	return filepath.Join(p.JS, fmt.Sprintf("aoc%d", year), fmt.Sprintf("day%02d.js", day))
 }
 
-func (p Paths) JSDayRel(year, day int) string {
-	return filepath.Join(fmt.Sprintf("aoc%d", year), fmt.Sprintf("day%02d.js", day))
-}
-
-func (p Paths) JSRuntimeFile() string {
-	return filepath.Join(p.JS, "advent_runtime.mjs")
+func (p Paths) JSSrcDir(year int) string {
+	return filepath.Join(p.JS, fmt.Sprintf("aoc%d", year))
 }
 
 func (p Paths) JSPackageFile() string {
 	return filepath.Join(p.JS, "package.json")
 }
 
-func (p Paths) JSSrcDir(year int) string {
-	return filepath.Join(p.JS, fmt.Sprintf("aoc%d", year))
+func (p Paths) JSSupportDir() string {
+	return filepath.Join(p.SupportDir(), "js")
+}
+
+func (p Paths) JSRuntimeFile() string {
+	return filepath.Join(p.JSSupportDir(), "advent_runtime.mjs")
 }
 
 func (p Paths) LanguageRoot(name string) string {

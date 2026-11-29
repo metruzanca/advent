@@ -8,6 +8,7 @@ import (
 	"go/format"
 	"go/parser"
 	"go/token"
+	goversion "go/version"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,6 +31,11 @@ func New() *Adapter { return &Adapter{} }
 func (a *Adapter) Name() string { return "go" }
 
 const defaultGoMod = `module advent
+
+go 1.22
+`
+
+const defaultSupportGoMod = `module advent.local/runner
 
 go 1.22
 `
@@ -143,7 +149,7 @@ func fail(format string, args ...any) {
 }
 `
 
-const solutionSource = `package main
+const solutionTemplate = `package %s
 
 // Part1 returns the answer for part 1.
 func Part1(input string) int {
@@ -170,18 +176,29 @@ func Part2(input string) int {
 func (a *Adapter) Init(ctx context.Context, root string) (lang.ScaffoldResult, error) {
 	var result lang.ScaffoldResult
 	p := paths.New(root)
-	if _, err := os.Stat(p.GoModFile()); os.IsNotExist(err) {
-		created, err := fsutil.WriteIfMissing(p.GoModFile(), []byte(defaultGoMod), 0o644)
-		if err != nil {
-			return result, err
-		}
-		result.Add(p.GoModFile(), created)
-	} else if err != nil {
-		return result, err
-	} else {
-		result.Add(p.GoModFile(), false)
+	if _, err := os.Stat(filepath.Join(p.Go, "internal", "aocrun")); err == nil {
+		return result, lang.ErrOldLayout
 	}
-	created, err := fsutil.WriteIfMissing(p.GoRuntimeFile(), []byte(runtimeSource), 0o644)
+
+	created, err := fsutil.WriteIfMissing(p.GoModFile(), []byte(defaultGoMod), 0o644)
+	if err != nil {
+		return result, err
+	}
+	result.Add(p.GoModFile(), created)
+
+	created, err = lang.EnsureSupportGitignore(p)
+	if err != nil {
+		return result, err
+	}
+	result.Add(p.SupportGitignore(), created)
+
+	created, err = fsutil.WriteIfMissing(p.GoSupportModFile(), []byte(defaultSupportGoMod), 0o644)
+	if err != nil {
+		return result, err
+	}
+	result.Add(p.GoSupportModFile(), created)
+
+	created, err = fsutil.WriteIfMissing(p.GoRuntimeFile(), []byte(runtimeSource), 0o644)
 	if err != nil {
 		return result, err
 	}
@@ -190,23 +207,30 @@ func (a *Adapter) Init(ctx context.Context, root string) (lang.ScaffoldResult, e
 }
 
 func (a *Adapter) Scaffold(ctx context.Context, root string, year, day int) (lang.ScaffoldResult, error) {
-	initResult, err := a.Init(ctx, root)
-	if err != nil {
-		return initResult, err
-	}
 	p := paths.New(root)
-	created, err := fsutil.WriteIfMissing(p.GoSolutionFile(year, day), []byte(solutionSource), 0o644)
-	if err != nil {
-		return initResult, err
+	if err := checkSolutionPackage(p.GoSolutionFile(year, day)); err != nil {
+		return lang.ScaffoldResult{}, err
 	}
-	initResult.Add(p.GoSolutionFile(year, day), created)
+	result, err := a.Init(ctx, root)
+	if err != nil {
+		return result, err
+	}
 
-	changed, err := a.ensureMain(p, year, day)
+	created, err := fsutil.WriteIfMissing(p.GoSolutionFile(year, day), []byte(fmt.Sprintf(solutionTemplate, p.GoPackageName(day))), 0o644)
 	if err != nil {
-		return initResult, err
+		return result, err
 	}
-	initResult.Add(p.GoMainFile(year, day), changed)
-	return initResult, nil
+	result.Add(p.GoSolutionFile(year, day), created)
+
+	if _, err := a.ensureRunnerModule(p); err != nil {
+		return result, err
+	}
+	changed, err := a.ensureCommand(p, year, day)
+	if err != nil {
+		return result, err
+	}
+	result.Add(p.GoMainFile(year, day), changed)
+	return result, nil
 }
 
 type parseMode int
@@ -217,7 +241,104 @@ const (
 	parseError
 )
 
-func (a *Adapter) ensureMain(p paths.Paths, year, day int) (bool, error) {
+func (a *Adapter) ensureRunnerModule(p paths.Paths) (bool, error) {
+	userMod, err := parseModFile(p.GoModFile())
+	if err != nil {
+		return false, err
+	}
+	module := userMod.Module.Mod.Path
+
+	var existing *modfile.File
+	if data, err := os.ReadFile(p.GoSupportModFile()); err == nil {
+		existing, _ = modfile.Parse(p.GoSupportModFile(), data, nil)
+	}
+
+	f := new(modfile.File)
+	if err := f.AddModuleStmt("advent.local/runner"); err != nil {
+		return false, err
+	}
+	goVersion := "1.22"
+	if userMod.Go != nil && userMod.Go.Version != "" {
+		goVersion = userMod.Go.Version
+	}
+	if existing != nil && existing.Go != nil && existing.Go.Version != "" && goversion.Compare(existing.Go.Version, goVersion) > 0 {
+		goVersion = existing.Go.Version
+	}
+	if err := f.AddGoStmt(goVersion); err != nil {
+		return false, err
+	}
+	switch {
+	case userMod.Toolchain != nil:
+		if err := f.AddToolchainStmt(userMod.Toolchain.Name); err != nil {
+			return false, err
+		}
+	case existing != nil && existing.Toolchain != nil:
+		if err := f.AddToolchainStmt(existing.Toolchain.Name); err != nil {
+			return false, err
+		}
+	}
+	if err := f.AddRequire(module, requireVersion(module)); err != nil {
+		return false, err
+	}
+	// Preserve requirements that go mod tidy added, including indirect markers,
+	// so the hidden module does not churn on every run.
+	if existing != nil {
+		for _, req := range existing.Require {
+			if req.Mod.Path == module {
+				continue
+			}
+			f.AddNewRequire(req.Mod.Path, req.Mod.Version, req.Indirect)
+		}
+	}
+	if err := f.AddReplace(module, "", "../../go", ""); err != nil {
+		return false, err
+	}
+	// Replace directives in a dependency module are ignored by Go. Copy the
+	// user's replaces into the hidden runner module so local or pinned
+	// dependencies behave exactly as they do in go/.
+	for _, replace := range userMod.Replace {
+		if replace.Old.Path == module {
+			continue
+		}
+		newPath := replace.New.Path
+		if replace.New.Version == "" {
+			if !filepath.IsAbs(newPath) {
+				abs, err := filepath.Abs(filepath.Join(p.Go, newPath))
+				if err != nil {
+					return false, err
+				}
+				newPath = abs
+			}
+			newPath = filepath.ToSlash(newPath)
+		}
+		if err := f.AddReplace(replace.Old.Path, replace.Old.Version, newPath, replace.New.Version); err != nil {
+			return false, err
+		}
+	}
+	for _, exclude := range userMod.Exclude {
+		if err := f.AddExclude(exclude.Mod.Path, exclude.Mod.Version); err != nil {
+			return false, err
+		}
+	}
+	source, err := f.Format()
+	if err != nil {
+		return false, err
+	}
+	return fsutil.WriteIfChanged(p.GoSupportModFile(), source, 0o644)
+}
+
+func requireVersion(module string) string {
+	parts := strings.Split(module, "/")
+	last := parts[len(parts)-1]
+	if strings.HasPrefix(last, "v") {
+		if major, err := strconv.Atoi(last[1:]); err == nil && major >= 2 {
+			return fmt.Sprintf("v%d.0.0", major)
+		}
+	}
+	return "v0.0.0"
+}
+
+func (a *Adapter) ensureCommand(p paths.Paths, year, day int) (bool, error) {
 	module, err := modulePath(p.GoModFile())
 	if err != nil {
 		return false, err
@@ -226,23 +347,26 @@ func (a *Adapter) ensureMain(p paths.Paths, year, day int) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	call := "aocrun.MainNoParse(Part1, Part2)"
+	call := "aocrun.MainNoParse(day.Part1, day.Part2)"
 	switch mode {
 	case parseValue:
-		call = "aocrun.Main(Parse, Part1, Part2)"
+		call = "aocrun.Main(day.Parse, day.Part1, day.Part2)"
 	case parseError:
-		call = "aocrun.MainErr(Parse, Part1, Part2)"
+		call = "aocrun.MainErr(day.Parse, day.Part1, day.Part2)"
 	}
 	source := fmt.Sprintf(`// Code generated by advent. DO NOT EDIT.
 
 package main
 
-import %q
+import (
+	day %q
+	"advent.local/runner/aocrun"
+)
 
 func main() {
 	%s
 }
-`, module+"/internal/aocrun", call)
+`, fmt.Sprintf("%s/aoc%d/day%02d", module, year, day), call)
 	formatted, err := format.Source([]byte(source))
 	if err != nil {
 		return false, fmt.Errorf("format generated main.go: %w", err)
@@ -251,18 +375,44 @@ func main() {
 }
 
 func modulePath(goModPath string) (string, error) {
+	f, err := parseModFile(goModPath)
+	if err != nil {
+		return "", err
+	}
+	return f.Module.Mod.Path, nil
+}
+
+func parseModFile(goModPath string) (*modfile.File, error) {
 	data, err := os.ReadFile(goModPath)
 	if err != nil {
-		return "", fmt.Errorf("read %s: %w", goModPath, err)
+		return nil, fmt.Errorf("read %s: %w", goModPath, err)
 	}
 	f, err := modfile.Parse(goModPath, data, nil)
 	if err != nil {
-		return "", fmt.Errorf("parse %s: %w", goModPath, err)
+		return nil, fmt.Errorf("parse %s: %w", goModPath, err)
 	}
 	if f.Module == nil || f.Module.Mod.Path == "" {
-		return "", fmt.Errorf("%s does not declare a module path", goModPath)
+		return nil, fmt.Errorf("%s does not declare a module path", goModPath)
 	}
-	return f.Module.Mod.Path, nil
+	return f, nil
+}
+
+func checkSolutionPackage(path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	file, err := parser.ParseFile(token.NewFileSet(), path, data, parser.PackageClauseOnly)
+	if err != nil {
+		return fmt.Errorf("parse %s: %w", path, err)
+	}
+	if file.Name.Name == "main" {
+		return lang.ErrOldLayout
+	}
+	return nil
 }
 
 func detectParse(dayDir string) (parseMode, error) {
@@ -337,6 +487,9 @@ func (a *Adapter) Prepare(ctx context.Context, root string, year, day int) (lang
 		return nil, &lang.MissingToolchainError{Tool: "go", Hint: "install Go from https://go.dev/dl/"}
 	}
 	p := paths.New(root)
+	if err := checkSolutionPackage(p.GoSolutionFile(year, day)); err != nil {
+		return nil, err
+	}
 	if _, err := os.Stat(p.GoSolutionFile(year, day)); err != nil {
 		if os.IsNotExist(err) {
 			return nil, fmt.Errorf("no Go solution for %d day %02d; run `advent new --lang go --year %d --day %d`", year, day, year, day)
@@ -346,9 +499,16 @@ func (a *Adapter) Prepare(ctx context.Context, root string, year, day int) (lang
 	if _, err := a.Init(ctx, root); err != nil {
 		return nil, err
 	}
-	if _, err := a.ensureMain(p, year, day); err != nil {
+	if _, err := a.ensureRunnerModule(p); err != nil {
 		return nil, err
 	}
+	if _, err := a.ensureCommand(p, year, day); err != nil {
+		return nil, err
+	}
+	if err := goModTidy(ctx, p); err != nil {
+		return nil, err
+	}
+
 	tmp, err := os.MkdirTemp("", "advent-go-*")
 	if err != nil {
 		return nil, err
@@ -357,9 +517,9 @@ func (a *Adapter) Prepare(ctx context.Context, root string, year, day int) (lang
 	if runtime.GOOS == "windows" {
 		binary += ".exe"
 	}
-	pkg := fmt.Sprintf("./aoc%d/day%02d", year, day)
-	cmd := exec.CommandContext(ctx, "go", "build", "-o", binary, pkg)
-	cmd.Dir = p.Go
+	cmd := exec.CommandContext(ctx, "go", "build", "-o", binary, p.GoMainPackage(year, day))
+	cmd.Dir = p.GoSupportDir()
+	cmd.Env = isolatedGoEnv()
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -375,6 +535,30 @@ func (a *Adapter) Prepare(ctx context.Context, root string, year, day int) (lang
 		return nil, fmt.Errorf("go build failed for %d day %02d:\n%s", year, day, msg)
 	}
 	return &prepared{binary: binary, tempDir: tmp}, nil
+}
+
+func isolatedGoEnv() []string {
+	return append(os.Environ(), "GOWORK=off")
+}
+
+func goModTidy(ctx context.Context, p paths.Paths) error {
+	cmd := exec.CommandContext(ctx, "go", "mod", "tidy")
+	cmd.Dir = p.GoSupportDir()
+	cmd.Env = isolatedGoEnv()
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = strings.TrimSpace(stdout.String())
+		}
+		if msg == "" {
+			msg = err.Error()
+		}
+		return fmt.Errorf("go mod tidy failed in .advent/go:\n%s", msg)
+	}
+	return nil
 }
 
 type prepared struct {
@@ -414,7 +598,9 @@ func (a *Adapter) WatchTargets(root string, year, day int) []string {
 	p := paths.New(root)
 	return []string{
 		p.GoDayDir(year, day),
-		p.GoRuntimeDir(),
 		p.GoModFile(),
+		filepath.Join(p.Go, "go.sum"),
+		p.GoRuntimeDir(),
+		p.GoSupportModFile(),
 	}
 }

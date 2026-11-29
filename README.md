@@ -85,23 +85,36 @@ inputs/
   2024/
     01.txt
     01.example.txt
+.advent/                    # generated, ignored, safe to delete
+  .gitignore
+  go/
+    go.mod
+    go.sum
+    aocrun/aocrun.go
+    cmd/2024_01/main.go
+  gleam/
+    gleam.toml
+    manifest.toml
+    build/
+    src/
+      advent_runtime.gleam
+      advent_runtime_ffi.erl
+      advent_runner_2024_01.gleam
+  js/
+    advent_runtime.mjs
 go/
   go.mod
-  internal/aocrun/aocrun.go
-  aoc2024/day01/
-    main.go
-    solution.go
+  go.sum
+  aoc2024/day01/solution.go
 gleam/
   gleam.toml
-  src/
-    advent_runtime.gleam
-    advent_runtime_ffi.erl
-    aoc_2024/day_01.gleam
-    advent_runner_2024_01.gleam
+  manifest.toml
+  build/
+  src/aoc_2024/day_01.gleam
 js/
   package.json
+  package-lock.json
   .gitignore
-  advent_runtime.mjs
   aoc2024/day01.js
 ```
 
@@ -115,7 +128,19 @@ default_language = 'go'
 
 The first language initialized sets `default_language`. Edit the file directly to change it. Set `default_language` to a language that is present in `languages`.
 
-Input files live in one shared place and are passed to every language. Solution files are yours. Generated entrypoints and runtime files are marked as generated and can be rewritten by `advent`.
+Input files live in one shared place and are passed to every language. Solution files are yours. Everything under `.advent/` is generated runner code, including the language runtimes and entrypoints. It is hidden from normal project browsing and ignored by git.
+
+## Installing packages
+
+Install language packages through the normal language tools. The hidden runner consumes the visible project manifests, so no extra steps are needed.
+
+```sh
+(cd go && go get example.com/some/package)
+(cd gleam && gleam add some_package)
+(cd js && npm install some-package)
+```
+
+The next `advent run` picks up the change. Local `replace` directives in `go/go.mod` are copied into the hidden runner module so local dependencies behave the same way they do in `go/`.
 
 ## Day file contract
 
@@ -130,7 +155,7 @@ Without `parse`, the raw input string is passed to both parts. With `parse`, the
 ### Go
 
 ```go
-package main
+package day01
 
 func Part1(input string) int { panic("not implemented") }
 func Part2(input string) int { panic("not implemented") }
@@ -139,7 +164,7 @@ func Part2(input string) int { panic("not implemented") }
 With parse:
 
 ```go
-package main
+package day01
 
 import "strings"
 
@@ -151,9 +176,9 @@ func Part1(lines []string) int { /* ... */ }
 func Part2(lines []string) int { /* ... */ }
 ```
 
-`Parse` may return a value or `(value, error)`. The generated `main.go` detects the signature and uses the matching runtime helper. Types are inferred with generics, so user code has no `any` casts.
+`Parse` may return a value or `(value, error)`. The generated runner under `.advent/go` detects the signature and uses the matching runtime helper. Types are inferred with generics, so user code has no `any` casts.
 
-`Parse` may live in any non-test Go file in the day package.
+`Parse` may live in any non-test Go file in the day package. The day package is a normal package, not `package main`, so the generated runner can import it. Use `advent run` instead of `go run .` inside a day folder.
 
 ### Gleam
 
@@ -177,7 +202,7 @@ pub fn part1(input: List(Int)) -> Int { /* ... */ }
 pub fn part2(input: List(Int)) -> Int { /* ... */ }
 ```
 
-The runner generates a small entrypoint module for the day and detects `pub fn parse` in the day file.
+The runner lives in `.advent/gleam` as a separate Gleam project with a path dependency on your visible project. It detects `pub fn parse` in the day file. Your visible Gleam project stays a normal package, so LSP and package installation work as usual.
 
 ### JavaScript
 
@@ -197,7 +222,7 @@ export function part1(lines) { /* ... */ }
 export function part2(lines) { /* ... */ }
 ```
 
-The runtime detects an exported `parse` function at load time.
+The runtime lives in `.advent/js` and detects an exported `parse` function at load time. Node resolves imports from your day file relative to `js/`, so `npm install` packages resolve normally from `js/node_modules`.
 
 ## Saving results
 
@@ -217,7 +242,7 @@ Results are keyed by year, language, and day, then stored as strings so the exac
 
 The runner reads the input file once and passes the same bytes to each selected language. Each part runs in its own child process so a panic or crash in part 1 does not prevent part 2 from running. As a result, an optional `parse` function runs once per part, so twice per run.
 
-Generated entrypoints and runtime files are marked with a generated header. They may be rewritten by `advent`; edit the solution files instead. Use `advent run` rather than invoking the language toolchain directly after adding or removing `parse`, so the generated entrypoint is refreshed.
+Everything under `.advent/` is generated and may be rewritten or deleted by `advent`; edit the solution files instead. Use `advent run` rather than invoking the language toolchain directly after adding or removing `parse`, so the generated entrypoint is refreshed.
 
 ## Inputs and `AOC_SESSION`
 

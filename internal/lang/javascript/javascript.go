@@ -80,6 +80,9 @@ export function part2(input) {
 func (a *Adapter) Init(ctx context.Context, root string) (lang.ScaffoldResult, error) {
 	var result lang.ScaffoldResult
 	p := paths.New(root)
+	if _, err := os.Stat(filepath.Join(p.JS, "advent_runtime.mjs")); err == nil {
+		return result, lang.ErrOldLayout
+	}
 	if err := os.MkdirAll(p.JS, 0o755); err != nil {
 		return result, err
 	}
@@ -90,17 +93,23 @@ func (a *Adapter) Init(ctx context.Context, root string) (lang.ScaffoldResult, e
 	}
 	result.Add(p.JSPackageFile(), created)
 
-	created, err = fsutil.WriteIfMissing(p.JSRuntimeFile(), []byte(runtimeSource), 0o644)
-	if err != nil {
-		return result, err
-	}
-	result.Add(p.JSRuntimeFile(), created)
-
 	created, err = fsutil.WriteIfMissing(filepath.Join(p.JS, ".gitignore"), []byte("/node_modules/\n"), 0o644)
 	if err != nil {
 		return result, err
 	}
 	result.Add(filepath.Join(p.JS, ".gitignore"), created)
+
+	created, err = lang.EnsureSupportGitignore(p)
+	if err != nil {
+		return result, err
+	}
+	result.Add(p.SupportGitignore(), created)
+
+	created, err = fsutil.WriteIfMissing(p.JSRuntimeFile(), []byte(runtimeSource), 0o644)
+	if err != nil {
+		return result, err
+	}
+	result.Add(p.JSRuntimeFile(), created)
 	return result, nil
 }
 
@@ -162,16 +171,21 @@ func (a *Adapter) Prepare(ctx context.Context, root string, year, day int) (lang
 	if _, err := a.Init(ctx, root); err != nil {
 		return nil, err
 	}
-	return &prepared{root: p.JS, dayFile: p.JSDayRel(year, day)}, nil
+	return &prepared{
+		root:    p.Root,
+		runtime: p.JSRuntimeFile(),
+		dayFile: p.JSDayFile(year, day),
+	}, nil
 }
 
 type prepared struct {
 	root    string
+	runtime string
 	dayFile string
 }
 
 func (p *prepared) RunPart(ctx context.Context, part int, input []byte) (lang.RunResult, error) {
-	cmd := exec.CommandContext(ctx, "node", filepath.Join(p.root, "advent_runtime.mjs"), p.dayFile, strconv.Itoa(part))
+	cmd := exec.CommandContext(ctx, "node", p.runtime, p.dayFile, strconv.Itoa(part))
 	cmd.Dir = p.root
 	cmd.Stdin = bytes.NewReader(input)
 	cmd.Env = append(os.Environ(), "ADVENT_PART="+strconv.Itoa(part))
@@ -206,5 +220,6 @@ func (a *Adapter) WatchTargets(root string, year, day int) []string {
 		p.JSSrcDir(year),
 		p.JSRuntimeFile(),
 		p.JSPackageFile(),
+		filepath.Join(p.JS, "package-lock.json"),
 	}
 }

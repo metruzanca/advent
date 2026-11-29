@@ -3,6 +3,7 @@ package gleam
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/pelletier/go-toml/v2"
 
 	"github.com/metruzanca/advent/internal/fsutil"
 	"github.com/metruzanca/advent/internal/lang"
@@ -23,7 +26,7 @@ func New() *Adapter { return &Adapter{} }
 
 func (a *Adapter) Name() string { return "gleam" }
 
-const gleamToml = `name = "advent"
+const userGleamToml = `name = "advent"
 version = "1.0.0"
 target = "erlang"
 
@@ -142,15 +145,34 @@ var parsePattern = regexp.MustCompile(`(?m)^\s*pub\s+fn\s+parse\s*\(`)
 func (a *Adapter) Init(ctx context.Context, root string) (lang.ScaffoldResult, error) {
 	var result lang.ScaffoldResult
 	p := paths.New(root)
-	if err := os.MkdirAll(filepath.Join(p.Gleam, "src"), 0o755); err != nil {
+	if err := checkOldLayout(p); err != nil {
 		return result, err
 	}
-	created, err := fsutil.WriteIfMissing(p.GleamToml(), []byte(gleamToml), 0o644)
+	if err := os.MkdirAll(p.GleamSrcDir(), 0o755); err != nil {
+		return result, err
+	}
+
+	created, err := fsutil.WriteIfMissing(p.GleamToml(), []byte(userGleamToml), 0o644)
 	if err != nil {
 		return result, err
 	}
 	result.Add(p.GleamToml(), created)
 
+	created, err = fsutil.WriteIfMissing(filepath.Join(p.Gleam, ".gitignore"), []byte("/build/\n"), 0o644)
+	if err != nil {
+		return result, err
+	}
+	result.Add(filepath.Join(p.Gleam, ".gitignore"), created)
+
+	created, err = lang.EnsureSupportGitignore(p)
+	if err != nil {
+		return result, err
+	}
+	result.Add(p.SupportGitignore(), created)
+
+	if _, err := a.ensureSupportToml(p); err != nil {
+		return result, err
+	}
 	created, err = fsutil.WriteIfMissing(p.GleamRuntimeFile(), []byte(runtimeSource), 0o644)
 	if err != nil {
 		return result, err
@@ -162,13 +184,61 @@ func (a *Adapter) Init(ctx context.Context, root string) (lang.ScaffoldResult, e
 		return result, err
 	}
 	result.Add(p.GleamRuntimeFFI(), created)
-
-	created, err = fsutil.WriteIfMissing(filepath.Join(p.Gleam, ".gitignore"), []byte("/build/\n"), 0o644)
-	if err != nil {
-		return result, err
-	}
-	result.Add(filepath.Join(p.Gleam, ".gitignore"), created)
 	return result, nil
+}
+
+func checkOldLayout(p paths.Paths) error {
+	if _, err := os.Stat(filepath.Join(p.GleamSrcDir(), "advent_runtime.gleam")); err == nil {
+		return lang.ErrOldLayout
+	}
+	matches, _ := filepath.Glob(filepath.Join(p.GleamSrcDir(), "advent_runner_*.gleam"))
+	if len(matches) > 0 {
+		return lang.ErrOldLayout
+	}
+	return nil
+}
+
+func (a *Adapter) ensureSupportToml(p paths.Paths) (bool, error) {
+	cfg, err := readGleamConfig(p.GleamToml())
+	if err != nil {
+		return false, err
+	}
+	source := fmt.Sprintf(`name = "advent_support_runner"
+version = "1.0.0"
+target = "erlang"
+
+[dependencies]
+%s = { path = "../../gleam" }
+gleam_stdlib = %q
+`, cfg.Name, cfg.stdlibConstraint())
+	return fsutil.WriteIfChanged(p.GleamSupportToml(), []byte(source), 0o644)
+}
+
+type gleamConfig struct {
+	Name         string         `toml:"name"`
+	Dependencies map[string]any `toml:"dependencies"`
+}
+
+func readGleamConfig(path string) (gleamConfig, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return gleamConfig{}, fmt.Errorf("read %s: %w", path, err)
+	}
+	var cfg gleamConfig
+	if err := toml.Unmarshal(data, &cfg); err != nil {
+		return gleamConfig{}, fmt.Errorf("parse %s: %w", path, err)
+	}
+	if cfg.Name == "" {
+		return gleamConfig{}, fmt.Errorf("%s does not declare a project name", path)
+	}
+	return cfg, nil
+}
+
+func (c gleamConfig) stdlibConstraint() string {
+	if value, ok := c.Dependencies["gleam_stdlib"].(string); ok && value != "" {
+		return value
+	}
+	return ">= 0.44.0 and < 2.0.0"
 }
 
 func (a *Adapter) Scaffold(ctx context.Context, root string, year, day int) (lang.ScaffoldResult, error) {
@@ -183,6 +253,9 @@ func (a *Adapter) Scaffold(ctx context.Context, root string, year, day int) (lan
 	}
 	result.Add(p.GleamDayFile(year, day), created)
 
+	if _, err := a.ensureSupportToml(p); err != nil {
+		return result, err
+	}
 	changed, err := a.ensureRunner(p, year, day)
 	if err != nil {
 		return result, err
@@ -222,6 +295,9 @@ func (a *Adapter) Prepare(ctx context.Context, root string, year, day int) (lang
 		return nil, &lang.MissingToolchainError{Tool: "gleam", Hint: "install Gleam from https://gleam.run/getting-started/installing/"}
 	}
 	p := paths.New(root)
+	if err := checkOldLayout(p); err != nil {
+		return nil, err
+	}
 	if _, err := os.Stat(p.GleamDayFile(year, day)); err != nil {
 		if os.IsNotExist(err) {
 			return nil, fmt.Errorf("no Gleam solution for %d day %02d; run `advent new --lang gleam --year %d --day %d`", year, day, year, day)
@@ -231,12 +307,18 @@ func (a *Adapter) Prepare(ctx context.Context, root string, year, day int) (lang
 	if _, err := a.Init(ctx, root); err != nil {
 		return nil, err
 	}
+	if _, err := a.ensureSupportToml(p); err != nil {
+		return nil, err
+	}
 	if _, err := a.ensureRunner(p, year, day); err != nil {
+		return nil, err
+	}
+	if err := syncUserDeps(p); err != nil {
 		return nil, err
 	}
 
 	cmd := exec.CommandContext(ctx, "gleam", "build", "--no-print-progress")
-	cmd.Dir = p.Gleam
+	cmd.Dir = p.GleamSupportDir()
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -250,7 +332,35 @@ func (a *Adapter) Prepare(ctx context.Context, root string, year, day int) (lang
 		}
 		return nil, fmt.Errorf("gleam build failed for %d day %02d:\n%s", year, day, msg)
 	}
-	return &prepared{root: p.Gleam, module: p.GleamRunnerModule(year, day)}, nil
+	return &prepared{root: p.GleamSupportDir(), module: p.GleamRunnerModule(year, day)}, nil
+}
+
+// syncUserDeps invalidates the hidden runner manifest when the user's Gleam
+// dependencies change, so gleam add keeps working normally.
+func syncUserDeps(p paths.Paths) error {
+	h := sha256.New()
+	userToml, err := os.ReadFile(p.GleamToml())
+	if err != nil {
+		return err
+	}
+	h.Write(userToml)
+	if manifest, err := os.ReadFile(p.GleamManifest()); err == nil {
+		h.Write(manifest)
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	sum := fmt.Sprintf("%x\n", h.Sum(nil))
+	current, err := os.ReadFile(p.GleamSupportHash())
+	if err == nil && string(current) == sum {
+		return nil
+	}
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if err := os.Remove(p.GleamSupportManifest()); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return fsutil.WriteAtomic(p.GleamSupportHash(), []byte(sum), 0o644)
 }
 
 type prepared struct {
@@ -293,5 +403,8 @@ func (a *Adapter) WatchTargets(root string, year, day int) []string {
 	return []string{
 		p.GleamSrcDir(),
 		p.GleamToml(),
+		p.GleamManifest(),
+		p.GleamSupportSrcDir(),
+		p.GleamSupportToml(),
 	}
 }
