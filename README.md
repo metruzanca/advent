@@ -71,7 +71,7 @@ Runs the selected day.
 - Without `--lang`, runs `default_language` from `advent.toml`.
 - `--example` runs `inputs/<year>/<day>.example.txt` instead of the puzzle input.
 - `--watch` watches the selected language source folders and the input file, then reruns on changes.
-- `--save` writes complete results to `advent.toml`. It cannot be combined with `--example` or `--watch`.
+- `--save` writes successful part results to `advent.toml`. It cannot be combined with `--example` or `--watch`.
 
 ### `advent version`
 
@@ -233,10 +233,12 @@ Use `advent run --save` to record the results of a run in `advent.toml`:
 1 = { part1 = '123', part2 = '456' }
 
 [results.2024.js]
-1 = { part1 = '123', part2 = '456' }
+1 = { part1 = '123' }
 ```
 
-Results are keyed by year, language, and day, then stored as strings so the exact output is preserved. Only complete results are saved: both parts must succeed. If one part fails, that language is skipped with a warning and any previously saved values are left alone. Other days and languages are never removed. Saving records the values; it does not compare later runs against them.
+Results are keyed by year, language, and day, then stored as strings so the exact output is preserved. Each successful part is saved independently. If part 2 fails, part 1 is still saved, and the other way around. Previously saved values for parts that failed or were not run are left alone. Other days and languages are never removed. Saving records the values; it does not compare later runs against them.
+
+A run still exits nonzero if any selected part failed, even when other parts were saved successfully.
 
 ## How a run works
 

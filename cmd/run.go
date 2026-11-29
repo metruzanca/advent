@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -100,24 +101,26 @@ func saveResults(root string, cfg config.Config, target day.Target, report runne
 	}
 	sort.Strings(langs)
 
-	saved := 0
+	savedParts := 0
 	for _, lang := range langs {
 		parts := report.Results[lang]
-		part1, ok1 := parts[1]
-		part2, ok2 := parts[2]
-		if !ok1 || !ok2 {
-			if ok1 || ok2 {
-				fmt.Fprintf(errOut, "not saving %s results: both parts must succeed\n", lang)
-			}
+		var saved []string
+		if part1, ok := parts[1]; ok {
+			cfg.SetResult(target.Year, lang, target.Day, 1, part1)
+			saved = append(saved, "part 1")
+		}
+		if part2, ok := parts[2]; ok {
+			cfg.SetResult(target.Year, lang, target.Day, 2, part2)
+			saved = append(saved, "part 2")
+		}
+		if len(saved) == 0 {
 			continue
 		}
-		cfg.SetResult(target.Year, lang, target.Day, 1, part1)
-		cfg.SetResult(target.Year, lang, target.Day, 2, part2)
-		fmt.Fprintf(out, "  %-6s saved    part 1, part 2\n", lang)
-		saved++
+		fmt.Fprintf(out, "  %-6s saved    %s\n", lang, strings.Join(saved, ", "))
+		savedParts += len(saved)
 	}
-	if saved == 0 {
-		fmt.Fprintln(errOut, "no complete results to save")
+	if savedParts == 0 {
+		fmt.Fprintln(errOut, "no results to save")
 		return nil
 	}
 	if err := config.Save(root, cfg); err != nil {
@@ -133,5 +136,5 @@ func init() {
 	runCmd.Flags().IntVar(&runYear, "year", 0, "Advent of Code year (defaults to the current year)")
 	runCmd.Flags().BoolVar(&runExample, "example", false, "run the example input instead of the puzzle input")
 	runCmd.Flags().BoolVarP(&runWatch, "watch", "w", false, "watch the language source folders and rerun on changes")
-	runCmd.Flags().BoolVar(&runSave, "save", false, "save complete results to advent.toml")
+	runCmd.Flags().BoolVar(&runSave, "save", false, "save successful part results to advent.toml")
 }
