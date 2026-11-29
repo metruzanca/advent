@@ -20,6 +20,9 @@ func TestSupportPaths(t *testing.T) {
 	if !p.IsSupport(p.JSRuntimeFile()) {
 		t.Fatal("js runtime should be support")
 	}
+	if !p.IsSupport(p.CsRunnerRuntimeFile()) {
+		t.Fatal("cs runtime should be support")
+	}
 	if p.IsSupport(p.GoSolutionFile(2024, 1)) {
 		t.Fatal("go solution should not be support")
 	}

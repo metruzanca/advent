@@ -1,9 +1,9 @@
 # advent
 
-A language agnostic Advent of Code runner and generator for Go, Gleam, and JavaScript. Inspired by [gladvent](https://github.com/TanklesXL/gladvent).
+A language agnostic Advent of Code runner and generator for Go, Gleam, JavaScript, and C#. Inspired by [gladvent](https://github.com/TanklesXL/gladvent).
 
 ## Features
-- Currently supports: Go, Gleam, Js
+- Currently supports: Go, Gleam, JavaScript, C#
 - All standard language tooling e.g. lsp and packages works as normal
 - Handles project scaffolding so you can get started as soon as new day drops
 - Shared input files and automatic fetching from AoC if `AOC_COOKIE` env var is set
@@ -62,6 +62,27 @@ JavaScript:
 export function part1(input) { throw new Error("not implemented"); }
 export function part2(input) { throw new Error("not implemented"); }
 ```
+
+C#:
+
+```csharp
+namespace Aoc2024;
+
+public static class Day01
+{
+    // Optional
+    // public static T Parse(string input) { ... }
+
+    public static object Part1(string input) { throw new NotImplementedException("not implemented"); }
+    public static object Part2(string input) { throw new NotImplementedException("not implemented"); }
+}
+```
+
+C# answers can be any type. `int`, `long`, and `string` are printed directly, other values with their invariant-culture `ToString()`.
+
+## Adding a language
+
+See [docs/adding-languages.md](docs/adding-languages.md) for the full list of places to touch when adding support for another language.
 
 ## Inputs
 

@@ -375,6 +375,8 @@ func (r *Runner) isDayFile(name string, target day.Target, path string) bool {
 		return path == p.GleamDayFile(target.Year, target.Day)
 	case "js":
 		return path == p.JSDayFile(target.Year, target.Day)
+	case "cs":
+		return path == p.CsDayFile(target.Year, target.Day)
 	default:
 		return false
 	}

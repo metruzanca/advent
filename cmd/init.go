@@ -14,7 +14,7 @@ import (
 )
 
 var initCmd = &cobra.Command{
-	Use:   "init <go|gleam|js>",
+	Use:   "init <go|gleam|js|cs>",
 	Short: "Initialize a language in this Advent of Code project",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -60,7 +60,7 @@ var initCmd = &cobra.Command{
 				fmt.Fprintf(u.Out, "%s %s\n", u.StyleOut(ui.Dim, "default_language is now"), u.StyleOut(ui.Language, name))
 			}
 		} else {
-			fmt.Fprintf(u.Out, "%s %s in %s\n", u.StyleOut(ui.Language, name), u.StyleOut(ui.Warning, "is already initialized in"), root)
+			fmt.Fprintf(u.Out, "%s %s in %s\n", u.StyleOut(ui.Language, name), u.StyleOut(ui.Warning, "is already initialized"), root)
 		}
 		return nil
 	},

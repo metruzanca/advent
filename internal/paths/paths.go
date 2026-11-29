@@ -12,6 +12,7 @@ type Paths struct {
 	Go    string
 	Gleam string
 	JS    string
+	Cs    string
 }
 
 func New(root string) Paths {
@@ -20,6 +21,7 @@ func New(root string) Paths {
 		Go:    filepath.Join(root, "go"),
 		Gleam: filepath.Join(root, "gleam"),
 		JS:    filepath.Join(root, "js"),
+		Cs:    filepath.Join(root, "cs"),
 	}
 }
 
@@ -180,6 +182,52 @@ func (p Paths) JSRuntimeFile() string {
 	return filepath.Join(p.JSSupportDir(), "advent_runtime.mjs")
 }
 
+func (p Paths) CsYearDir(year int) string {
+	return filepath.Join(p.Cs, fmt.Sprintf("Aoc%d", year))
+}
+
+func (p Paths) CsDayFile(year, day int) string {
+	return filepath.Join(p.CsYearDir(year), fmt.Sprintf("Day%02d.cs", day))
+}
+
+func (p Paths) CsNamespace(year int) string {
+	return fmt.Sprintf("Aoc%d", year)
+}
+
+func (p Paths) CsDayClass(year, day int) string {
+	return fmt.Sprintf("%s.Day%02d", p.CsNamespace(year), day)
+}
+
+// CsProjectFile is the project advent creates when the user has no C# project
+// yet. If the user already has a project in cs/, that one is used instead.
+func (p Paths) CsProjectFile() string {
+	return filepath.Join(p.Cs, "Advent.csproj")
+}
+
+func (p Paths) CsSupportDir() string {
+	return filepath.Join(p.SupportDir(), "cs")
+}
+
+func (p Paths) CsRunnerDir() string {
+	return filepath.Join(p.CsSupportDir(), "runner")
+}
+
+func (p Paths) CsRunnerProjectFile() string {
+	return filepath.Join(p.CsRunnerDir(), "runner.csproj")
+}
+
+func (p Paths) CsRunnerProgramFile() string {
+	return filepath.Join(p.CsRunnerDir(), "Program.cs")
+}
+
+func (p Paths) CsRunnerRuntimeFile() string {
+	return filepath.Join(p.CsRunnerDir(), "Runtime.cs")
+}
+
+func (p Paths) CsRunnerDll(tfm string) string {
+	return filepath.Join(p.CsRunnerDir(), "bin", "Debug", tfm, "advent_runner.dll")
+}
+
 func (p Paths) LanguageRoot(name string) string {
 	switch name {
 	case "go":
@@ -188,6 +236,8 @@ func (p Paths) LanguageRoot(name string) string {
 		return p.Gleam
 	case "js":
 		return p.JS
+	case "cs":
+		return p.Cs
 	default:
 		return ""
 	}

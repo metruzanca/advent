@@ -27,6 +27,17 @@ func TestAddLanguageIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestCSharpAliases(t *testing.T) {
+	for _, name := range []string{"cs", "csharp", "C#", "dotnet"} {
+		if got := NormalizeLanguage(name); got != "cs" {
+			t.Fatalf("NormalizeLanguage(%q) = %q, want cs", name, got)
+		}
+		if !KnownLanguage(name) {
+			t.Fatalf("%q should be a known language", name)
+		}
+	}
+}
+
 func TestSaveLoadRoundTrip(t *testing.T) {
 	root := t.TempDir()
 	cfg := New()

@@ -25,7 +25,7 @@ var (
 func init() {
 	rootCmd = &cobra.Command{
 		Use:           "advent",
-		Short:         "Generate and run Advent of Code solutions in Go, Gleam, and JavaScript",
+		Short:         "Generate and run Advent of Code solutions in Go, Gleam, JavaScript, and C#",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Version:       version.Display(),
@@ -69,7 +69,7 @@ func projectRoot() (string, error) {
 	}
 	root, ok := config.FindRoot(cwd)
 	if !ok {
-		return "", fmt.Errorf("advent.toml not found; run `advent init <go|gleam|js>` first")
+		return "", fmt.Errorf("advent.toml not found; run `advent init <go|gleam|js|cs>` first")
 	}
 	return root, nil
 }
