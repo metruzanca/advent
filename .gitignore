@@ -1,0 +1,4 @@
+/dist/
+/advent
+*.test
+*.out

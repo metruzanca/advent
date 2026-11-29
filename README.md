@@ -1,0 +1,224 @@
+# advent
+
+A language agnostic Advent of Code runner and generator for Go, Gleam, and JavaScript.
+
+`advent` owns the boring parts: project layout, shared input files, downloading puzzle input, running your solutions, and watching for changes. You own the solution files.
+
+Inspired by [gladvent](https://github.com/TanklesXL/gladvent).
+
+## Requirements
+
+`advent` does not install or bundle language toolchains. Install the ones you use:
+
+- Go
+- Gleam with the Erlang target
+- Node.js for JavaScript
+
+The released binaries are built with goreleaser for Linux, macOS, and Windows on amd64 and arm64.
+
+## Install
+
+```sh
+go install github.com/metruzanca/advent@latest
+```
+
+Or download a binary from the GitHub releases page.
+
+## Quick start
+
+```sh
+mkdir aoc
+cd aoc
+
+advent init go
+advent init gleam
+advent init js
+
+export AOC_SESSION="your session cookie"
+advent new
+advent run
+```
+
+If `AOC_SESSION` is not set, `advent new` creates an empty input file so you can paste the puzzle input yourself.
+
+## Commands
+
+### `advent init <go|gleam|js>`
+
+Creates `advent.toml`, initializes the language project, and adds the language to the config. Run it again for each language you want. It is idempotent.
+
+### `advent new`
+
+Creates the current day's solution files and shared input files.
+
+- In December it defaults to today. Otherwise pass `--day`.
+- `--year` defaults to the current year.
+- `--lang go,js` limits the command to selected languages.
+- Existing solution files are never overwritten.
+- Existing non-empty input files are never overwritten.
+- If the input file is missing or empty and `AOC_SESSION` is set, the puzzle input is downloaded.
+- An empty example input file is created if missing.
+
+### `advent run`
+
+Runs the selected day.
+
+- Same `--lang`, `--day`, and `--year` flags as `new`.
+- `--example` runs `inputs/<year>/<day>.example.txt` instead of the puzzle input.
+- `--watch` watches the selected language source folders and the input file, then reruns on changes.
+
+### `advent version`
+
+Prints the release version, commit, build date, and Go version. A plain `advent --version` prints the short version.
+
+## Layout
+
+```text
+advent.toml
+inputs/
+  2024/
+    01.txt
+    01.example.txt
+go/
+  go.mod
+  internal/aocrun/aocrun.go
+  aoc2024/day01/
+    main.go
+    solution.go
+gleam/
+  gleam.toml
+  src/
+    advent_runtime.gleam
+    advent_runtime_ffi.erl
+    aoc_2024/day_01.gleam
+    advent_runner_2024_01.gleam
+js/
+  package.json
+  .gitignore
+  advent_runtime.mjs
+  aoc2024/day01.js
+```
+
+Input files live in one shared place and are passed to every language. Solution files are yours. Generated entrypoints and runtime files are marked as generated and can be rewritten by `advent`.
+
+## Day file contract
+
+Each day file has two required exports and one optional export:
+
+- `part1`
+- `part2`
+- `parse` (optional)
+
+Without `parse`, the raw input string is passed to both parts. With `parse`, the raw string is passed to `parse` and its return value is passed to both parts.
+
+### Go
+
+```go
+package main
+
+func Part1(input string) int { panic("not implemented") }
+func Part2(input string) int { panic("not implemented") }
+```
+
+With parse:
+
+```go
+package main
+
+import "strings"
+
+func Parse(input string) []string {
+    return strings.Fields(input)
+}
+
+func Part1(lines []string) int { /* ... */ }
+func Part2(lines []string) int { /* ... */ }
+```
+
+`Parse` may return a value or `(value, error)`. The generated `main.go` detects the signature and uses the matching runtime helper. Types are inferred with generics, so user code has no `any` casts.
+
+`Parse` may live in any non-test Go file in the day package.
+
+### Gleam
+
+```gleam
+pub fn part1(input: String) -> Int { todo }
+pub fn part2(input: String) -> Int { todo }
+```
+
+With parse:
+
+```gleam
+pub fn parse(input: String) -> List(Int) {
+  input
+  |> string.trim()
+  |> string.split("\n")
+  |> list.map(int.parse)
+  // ...
+}
+
+pub fn part1(input: List(Int)) -> Int { /* ... */ }
+pub fn part2(input: List(Int)) -> Int { /* ... */ }
+```
+
+The runner generates a small entrypoint module for the day and detects `pub fn parse` in the day file.
+
+### JavaScript
+
+```js
+export function part1(input) { throw new Error("not implemented"); }
+export function part2(input) { throw new Error("not implemented"); }
+```
+
+With parse:
+
+```js
+export function parse(input) {
+  return input.trim().split("\n").map(Number);
+}
+
+export function part1(lines) { /* ... */ }
+export function part2(lines) { /* ... */ }
+```
+
+The runtime detects an exported `parse` function at load time.
+
+## How a run works
+
+The runner reads the input file once and passes the same bytes to each selected language. Each part runs in its own child process so a panic or crash in part 1 does not prevent part 2 from running. As a result, an optional `parse` function runs once per part, so twice per run.
+
+Generated entrypoints and runtime files are marked with a generated header. They may be rewritten by `advent`; edit the solution files instead. Use `advent run` rather than invoking the language toolchain directly after adding or removing `parse`, so the generated entrypoint is refreshed.
+
+## Inputs and `AOC_SESSION`
+
+`advent` downloads puzzle input from:
+
+```text
+https://adventofcode.com/<year>/day/<day>/input
+```
+
+Set `AOC_SESSION` to the value of your Advent of Code `session` cookie. The tool accepts either the raw token or `session=<token>`.
+
+Puzzle inputs are personal. Do not commit them. Consider adding `inputs/` to `.gitignore`.
+
+## Development
+
+```sh
+go test ./...
+go vet ./...
+go build ./...
+```
+
+Gleam integration tests are opt in:
+
+```sh
+ADVENT_INTEGRATION=1 go test ./internal/lang/gleam -run TestRunIntegration
+```
+
+Build a local release snapshot:
+
+```sh
+goreleaser build --snapshot --clean
+```
+
+The release workflow builds tagged versions and verifies that the binary reports the tag version, not `dev`.

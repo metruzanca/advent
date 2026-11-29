@@ -1,0 +1,21 @@
+package registry
+
+import (
+	"github.com/metruzanca/advent/internal/lang"
+	"github.com/metruzanca/advent/internal/lang/gleam"
+	"github.com/metruzanca/advent/internal/lang/golang"
+	"github.com/metruzanca/advent/internal/lang/javascript"
+)
+
+func All() map[string]lang.Adapter {
+	adapters := []lang.Adapter{
+		golang.New(),
+		gleam.New(),
+		javascript.New(),
+	}
+	out := make(map[string]lang.Adapter, len(adapters))
+	for _, adapter := range adapters {
+		out[adapter.Name()] = adapter
+	}
+	return out
+}
