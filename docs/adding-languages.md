@@ -1,0 +1,416 @@
+# Adding a language
+
+This guide lists every step needed to add a language to advent. It uses the
+existing adapters (`go`, `gleam`, `js`, `cs`) as reference implementations.
+
+A language is an adapter that knows three things:
+
+1. how to create its project and generated runner files,
+2. how to create a day's solution file,
+3. how to build and run one part of one day against a stream of input.
+
+Everything else, inputs, examples, results, timing comparisons, and watch
+mode, is shared by all languages.
+
+## 1. The runtime contract
+
+Every adapter communicates with the shared runner through this contract:
+
+| Channel | Contract |
+|---|---|
+| stdin | The whole puzzle input (or example input). Read it to EOF. |
+| `ADVENT_PART` | `1` or `2`. Reject anything else with a clear error. |
+| `ADVENT_TIME` | `1` when timings should be reported. |
+| stderr | Errors. Optionally one `ADVENT_TIMING` line (see below). |
+| stdout | The answer, followed by a newline. |
+| exit code | `0` on success, non-zero on failure. |
+
+The answer is the trimmed stdout for the selected part. Empty stdout counts
+as a failure. All other stdout is ignored, so keep diagnostics on stderr.
+
+### Timing marker
+
+When `ADVENT_TIME=1`, the process must print exactly one line to stderr:
+
+```text
+ADVENT_TIMING parse_ns=<int> solve_ns=<int>
+```
+
+- `parse_ns=-1` when there is no `Parse` step.
+- `parse_ns` covers only the parse call.
+- `solve_ns` covers only the part call, not process startup or input reading.
+
+`lang.ParseTiming` strips this line from stderr and turns it into a
+`lang.Timing`. If the marker is missing, advent falls back to wall-clock
+process time and shows no parse timing.
+
+## 2. The adapter interface
+
+Defined in `internal/lang/adapter.go`:
+
+```go
+type Adapter interface {
+	Name() string
+
+	// Init creates the language project and generated runtime files.
+	Init(ctx context.Context, root string) (ScaffoldResult, error)
+
+	// Scaffold creates the files for a specific day without touching existing
+	// user solution files.
+	Scaffold(ctx context.Context, root string, year, day int) (ScaffoldResult, error)
+
+	// Prepare builds whatever is needed to run a day.
+	Prepare(ctx context.Context, root string, year, day int) (Prepared, error)
+
+	// WatchTargets returns files or directories whose changes should trigger a
+	// rerun of this language.
+	WatchTargets(root string, year, day int) []string
+}
+
+type Prepared interface {
+	RunPart(ctx context.Context, part int, input []byte) (RunResult, error)
+	Close() error
+}
+```
+
+Rules every adapter must follow:
+
+- `Init` is idempotent and must not require the language toolchain. Missing
+  `go`, `dotnet`, etc. is reported in `Prepare`, as
+  `&lang.MissingToolchainError{Tool: ..., Hint: ...}`.
+- `Init` never overwrites user-owned files. Use `fsutil.WriteIfMissing` for
+  project files and solution templates, `fsutil.WriteIfChanged` only for
+  generated files.
+- `Scaffold` calls `Init`, then creates the day's solution with
+  `WriteIfMissing`, then regenerates day-specific runner code.
+- All generated code lives under `.advent/<lang>/`. Call
+  `lang.EnsureSupportGitignore(p)` from `Init` so the hidden directory stays
+  out of git.
+- Never write a generated file into the user's language directory. If you need
+  a separate project to invoke user code, keep it in `.advent/` and reference
+  the user's project (see section 3.2).
+- If an older advent version used a visible runtime layout, detect it in
+  `Init` and return `lang.ErrOldLayout` instead of mixing layouts.
+- `Prepare` verifies the toolchain and the day file, builds what is needed,
+  and returns a `Prepared`. The input is not passed to `Prepare`; it arrives
+  in `RunPart`.
+- `Close` releases anything created by `Prepare`, for example a temporary
+  build directory. Long-lived build caches can be left in place.
+- `WatchTargets` returns user source paths and generated source files only.
+  Never return build output directories such as `bin/`, `obj/`, `build/`, or
+  `target/`; watching them makes watch mode rerun in a loop.
+
+## 3. Step-by-step
+
+Use a lowercase directory and package name matching the adapter's
+`Name()`, for example `internal/lang/csharp` for `cs`. Below, `<lang>` is the
+adapter name, `<Lang>` is the Go package name.
+
+### 3.1 Add paths
+
+In `internal/paths/paths.go`:
+
+1. Add a root field to `Paths` and set it in `New`:
+
+   ```go
+   type Paths struct {
+       Root  string
+       // ...
+       Cs    string
+   }
+
+   func New(root string) Paths {
+       return Paths{
+           Root:  root,
+           // ...
+           Cs:    filepath.Join(root, "cs"),
+       }
+   }
+   ```
+
+2. Add helpers for the day file, project files, and hidden support files.
+   Follow the existing naming style: `CsDayFile`, `CsProjectFile`,
+   `CsRunnerDir`, `CsRunnerProjectFile`, and so on.
+3. Add the language to `LanguageRoot`:
+
+   ```go
+   case "cs":
+       return p.Cs
+   ```
+
+### 3.2 Implement the adapter
+
+Create `internal/lang/<lang>/<lang>.go` with an `Adapter` that satisfies the
+interface. A skeleton:
+
+```go
+package mylang
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+
+	"github.com/metruzanca/advent/internal/fsutil"
+	"github.com/metruzanca/advent/internal/lang"
+	"github.com/metruzanca/advent/internal/paths"
+)
+
+type Adapter struct{}
+
+func New() *Adapter { return &Adapter{} }
+
+func (a *Adapter) Name() string { return "mylang" }
+
+func (a *Adapter) Init(ctx context.Context, root string) (lang.ScaffoldResult, error) {
+	var result lang.ScaffoldResult
+	p := paths.New(root)
+	// Write project files with fsutil.WriteIfMissing, generated files with
+	// fsutil.WriteIfChanged, record each with result.Add(path, changed).
+	// Call lang.EnsureSupportGitignore(p).
+	return result, nil
+}
+
+func (a *Adapter) Scaffold(ctx context.Context, root string, year, day int) (lang.ScaffoldResult, error) {
+	result, err := a.Init(ctx, root)
+	if err != nil {
+		return result, err
+	}
+	p := paths.New(root)
+	created, err := fsutil.WriteIfMissing(p.MyLangDayFile(year, day), []byte(daySource), 0o644)
+	if err != nil {
+		return result, err
+	}
+	result.Add(p.MyLangDayFile(year, day), created)
+	// Regenerate day-specific runner code.
+	return result, nil
+}
+
+func (a *Adapter) Prepare(ctx context.Context, root string, year, day int) (lang.Prepared, error) {
+	if _, err := exec.LookPath("mylang"); err != nil {
+		return nil, &lang.MissingToolchainError{Tool: "mylang", Hint: "install it from ..."}
+	}
+	p := paths.New(root)
+	if _, err := os.Stat(p.MyLangDayFile(year, day)); err != nil {
+		if os.IsNotExist(err) {
+			return nil, fmt.Errorf("no MyLang solution for %d day %02d; run `advent new --lang mylang --year %d --day %d`", year, day, year, day)
+		}
+		return nil, err
+	}
+	// Build here, with ctx and captured stdout/stderr.
+	return &prepared{/* ... */}, nil
+}
+
+type prepared struct{ /* ... */ }
+
+func (p *prepared) RunPart(ctx context.Context, part int, input []byte) (lang.RunResult, error) {
+	// Run the program with cmd.Stdin = bytes.NewReader(input) and
+	// ADVENT_PART / ADVENT_TIME in cmd.Env. Then:
+	//
+	//   timing, cleanStderr := lang.ParseTiming(stderr.String())
+	//   result := lang.RunResult{Stdout: stdout.String(), Stderr: cleanStderr,
+	//       Duration: time.Since(start), Timing: timing}
+	//
+	// On failure, return an error built from cleanStderr, falling back to
+	// stdout and then err.Error().
+	return lang.RunResult{}, nil
+}
+
+func (p *prepared) Close() error { return nil }
+
+func (a *Adapter) WatchTargets(root string, year, day int) []string {
+	p := paths.New(root)
+	return []string{p.MyLangSourceDir(year), p.MyLangProjectFile()}
+}
+```
+
+Copy the error handling style from an existing adapter: capture stdout and
+stderr into buffers, prefer stderr for build and run failures, and keep the
+`RunPart` error free of the timing marker.
+
+#### Hidden runner strategies
+
+Some toolchains need a separate entry point that imports the user's solution.
+The existing adapters cover four patterns:
+
+| Language | Pattern |
+|---|---|
+| Go | Hidden module in `.advent/go` with a `replace` of the user's module, one `main` package per day under `cmd/<year>_<day>`. |
+| Gleam | Hidden Gleam project in `.advent/gleam` with a path dependency on the user's project, one generated module per day. |
+| JavaScript | No separate project: a hidden `.mjs` runtime imports the user's day file by path. |
+| C# | Hidden console project in `.advent/cs/runner` with a `ProjectReference` to the user's class library. `Program.cs` is regenerated per day, then the built DLL is executed with `dotnet <dll>`. |
+
+Pick the simplest pattern that works for the toolchain. Prefer detecting the
+`Parse` step at runtime (JavaScript and C# use reflection or duck typing) over
+parsing user source, because parsing breaks as soon as a user writes unusual
+syntax.
+
+Build outputs and toolchain caches should live outside the user's source
+tree, either in `.advent/` or a temporary directory removed by `Close`.
+
+### 3.3 Register the adapter
+
+In `internal/lang/registry/registry.go`, import the package and append the
+adapter:
+
+```go
+adapters := []lang.Adapter{
+    golang.New(),
+    gleam.New(),
+    javascript.New(),
+    csharp.New(),
+    mylang.New(),
+}
+```
+
+### 3.4 Add the language name and aliases
+
+In `internal/config/config.go`:
+
+1. `NormalizeLanguage` maps aliases to the canonical short name. Update
+   `KnownLanguage` and the `ValidateLanguage` error text:
+
+   ```go
+   case "mylang", "ml":
+       return "mylang"
+   ```
+
+   ```go
+   case "go", "gleam", "js", "cs", "mylang":
+       return true
+   ```
+
+   ```go
+   return fmt.Errorf("unsupported language %q (expected go, gleam, js, cs, or mylang)", name)
+   ```
+
+2. Update the "no languages initialized" error in `ResolveLanguages` so it
+   lists the new name:
+
+   ```go
+   errors.New("no languages initialized; run `advent init <go|gleam|js|cs|mylang>` first")
+   ```
+
+Add a small test in `internal/config/config_test.go` for each alias.
+
+### 3.5 Update CLI strings
+
+- `cmd/init.go`: the `Use` string, for example
+  `init <go|gleam|js|cs|mylang>`.
+- `cmd/root.go`: the root command's `Short` description and the
+  `advent.toml not found` error message, which repeats the `init` list.
+
+### 3.6 Teach the runner about the day file
+
+`Runner.Scaffold` prints `kept` when a solution file already exists. That
+requires the path comparison in `internal/runner/runner.go`:
+
+```go
+case "mylang":
+    return path == p.MyLangDayFile(target.Year, target.Day)
+```
+
+Without this, a rerun of `advent new` still works, but it stays silent about
+the untouched file.
+
+### 3.7 Handle watch mode
+
+Add build output directory names to the skip list in
+`internal/watch/watch.go` (`addRecursive`) if the toolchain creates them
+inside a watched directory:
+
+```go
+case ".git", "bin", "build", "node_modules", "obj", "target":
+```
+
+If generated runner code lives inside a directory that also holds build
+output, return the generated files themselves from `WatchTargets` instead of
+the directory, so advent does not react to its own build.
+
+### 3.8 Write tests
+
+Add `internal/lang/<lang>/<lang>_test.go` with:
+
+- An init and scaffold test: required files exist, generated code stays under
+  `.advent`, and the visible runtime does not exist.
+- An old layout test if applicable.
+- Tests for any custom project handling, for example preserving a user's
+  target framework or rejecting an incompatible project type.
+- Integration tests for `Prepare` and `RunPart`, one with `Parse` and one
+  without, asserting the answer and the timing marker. Skip them when the
+  toolchain is unavailable:
+
+  ```go
+  func requireTool(t *testing.T) {
+      t.Helper()
+      if _, err := exec.LookPath("mylang"); err != nil {
+          t.Skip("mylang is not installed")
+      }
+  }
+  ```
+
+Also update `internal/paths/paths_test.go` so a support path for the new
+language is asserted to be inside `.advent`.
+
+Integration tests must not depend on network access. Scaffold a temp project
+with `t.TempDir()` and write the solution file directly.
+
+### 3.9 Update the README
+
+- Add the language to the intro and the "Currently supports" list.
+- Add a solution file example showing `Part1`, `Part2`, and an optional
+  `Parse`, using the language's real casing conventions.
+- Mention how answers are formatted if the language can return more than a
+  string.
+
+## 4. Manual verification
+
+Run this against a scratch directory:
+
+```sh
+go build -o /tmp/advent .
+cd "$(mktemp -d)"
+/tmp/advent init mylang
+/tmp/advent new --year 2024 --day 1
+# Edit the generated solution so part 1 and part 2 return something.
+printf '1\n2\n3\n' > inputs/2024/01.example.txt
+/tmp/advent run --year 2024 --day 1 --example --time
+/tmp/advent run --year 2024 --day 1 --example --lang mylang
+/tmp/advent run --year 2024 --day 1 --save
+/tmp/advent run --year 2024 --day 1
+/tmp/advent run --year 2024 --day 1 --watch
+```
+
+Check that:
+
+- `init` works without the toolchain installed; only `run` and `new` builds
+  need it.
+- `new` prints `wrote` once and `kept` on the second run.
+- `--example` reads `inputs/<year>/<day>.example.txt`.
+- `--time` shows one parse line (only if `Parse` exists) and per-part times.
+- `--save` writes results to `advent.toml` and the next run prints a match.
+- `--watch` reruns on solution edits and does not loop on build output.
+
+Finally run the whole suite:
+
+```sh
+gofmt -l .
+go vet ./...
+go test ./...
+```
+
+## 5. Checklist
+
+- [ ] `internal/paths/paths.go`: root field, helpers, `LanguageRoot`
+- [ ] `internal/lang/<lang>/<lang>.go`: adapter with `Name`, `Init`,
+      `Scaffold`, `Prepare`, `WatchTargets`, and `Prepared`
+- [ ] `internal/lang/registry/registry.go`: adapter registered
+- [ ] `internal/config/config.go`: normalization, known language, error text
+- [ ] `cmd/init.go` and `cmd/root.go`: CLI strings
+- [ ] `internal/runner/runner.go`: `isDayFile` case
+- [ ] `internal/watch/watch.go`: build directories skipped if needed
+- [ ] `internal/lang/<lang>/<lang>_test.go`: init, scaffold, integration tests
+- [ ] `internal/paths/paths_test.go`: support path assertion
+- [ ] `README.md`: language list and solution example
+- [ ] `gofmt -l .`, `go vet ./...`, `go test ./...` all clean
