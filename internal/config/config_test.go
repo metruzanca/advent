@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -20,6 +21,9 @@ func TestAddLanguageIsIdempotent(t *testing.T) {
 	if len(cfg.Languages) != 2 || cfg.Languages[0] != "go" || cfg.Languages[1] != "js" {
 		t.Fatalf("unexpected languages: %v", cfg.Languages)
 	}
+	if cfg.DefaultLanguage != "go" {
+		t.Fatalf("unexpected default language: %q", cfg.DefaultLanguage)
+	}
 }
 
 func TestSaveLoadRoundTrip(t *testing.T) {
@@ -36,6 +40,87 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	}
 	if len(loaded.Languages) != 2 || loaded.Version != 1 {
 		t.Fatalf("unexpected config: %+v", loaded)
+	}
+	if loaded.DefaultLanguage != "go" {
+		t.Fatalf("unexpected default language: %q", loaded.DefaultLanguage)
+	}
+}
+
+func TestLoadMigratesMissingDefaultLanguage(t *testing.T) {
+	root := t.TempDir()
+	data := "version = 1\nlanguages = ['go', 'js']\n"
+	if err := os.WriteFile(filepath.Join(root, FileName), []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.DefaultLanguage != "go" {
+		t.Fatalf("got %q, want go", loaded.DefaultLanguage)
+	}
+}
+
+func TestResultsRoundTrip(t *testing.T) {
+	root := t.TempDir()
+	cfg := New()
+	cfg.AddLanguage("go")
+	cfg.AddLanguage("js")
+	cfg.SetResult(2024, "go", 1, 1, "123")
+	cfg.SetResult(2024, "go", 1, 2, "456")
+	cfg.SetResult(2024, "javascript", 2, 1, "abc")
+	if err := Save(root, cfg); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, want := range []string{
+		"[results.2024.go]",
+		"1 = { part1 = '123', part2 = '456' }",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("expected %q in:\n%s", want, text)
+		}
+	}
+
+	loaded, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := loaded.Result(2024, "go", 1, 1); !ok || got != "123" {
+		t.Fatalf("got %q, %v", got, ok)
+	}
+	if got, ok := loaded.Result(2024, "go", 1, 2); !ok || got != "456" {
+		t.Fatalf("got %q, %v", got, ok)
+	}
+	if got, ok := loaded.Result(2024, "js", 2, 1); !ok || got != "abc" {
+		t.Fatalf("got %q, %v", got, ok)
+	}
+	if _, ok := loaded.Result(2024, "js", 2, 2); ok {
+		t.Fatal("expected missing part 2")
+	}
+}
+
+func TestResultEscaping(t *testing.T) {
+	for _, value := range []string{"a\nb", "it's", `back\slash`, "quote\"inside"} {
+		t.Run(value, func(t *testing.T) {
+			root := t.TempDir()
+			cfg := New()
+			cfg.SetResult(2024, "go", 1, 1, value)
+			if err := Save(root, cfg); err != nil {
+				t.Fatal(err)
+			}
+			loaded, err := Load(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, ok := loaded.Result(2024, "go", 1, 1); !ok || got != value {
+				t.Fatalf("got %q, %v, want %q", got, ok, value)
+			}
+		})
 	}
 }
 
@@ -62,12 +147,20 @@ func TestResolveLanguages(t *testing.T) {
 	cfg.AddLanguage("go")
 	cfg.AddLanguage("js")
 
-	all, err := ResolveLanguages(cfg, nil)
+	defaultLangs, err := ResolveLanguages(cfg, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(all) != 2 {
-		t.Fatalf("got %v", all)
+	if len(defaultLangs) != 1 || defaultLangs[0] != "go" {
+		t.Fatalf("got %v", defaultLangs)
+	}
+
+	explicit, err := ResolveLanguages(cfg, []string{"go", "js"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(explicit) != 2 {
+		t.Fatalf("got %v", explicit)
 	}
 
 	one, err := ResolveLanguages(cfg, []string{"js"})
@@ -84,9 +177,18 @@ func TestResolveLanguages(t *testing.T) {
 	if _, err := ResolveLanguages(cfg, []string{"cobol"}); err == nil {
 		t.Fatal("expected unknown language to fail")
 	}
+}
 
-	cfg.Languages = append(cfg.Languages, "cobol")
+func TestResolveRejectsInvalidDefaultLanguage(t *testing.T) {
+	cfg := New()
+	cfg.AddLanguage("go")
+	cfg.DefaultLanguage = "js"
 	if _, err := ResolveLanguages(cfg, nil); err == nil {
-		t.Fatal("expected an invalid configured language to fail")
+		t.Fatal("expected an uninitialized default language to fail")
+	}
+
+	cfg.DefaultLanguage = "cobol"
+	if _, err := ResolveLanguages(cfg, nil); err == nil {
+		t.Fatal("expected an unknown default language to fail")
 	}
 }

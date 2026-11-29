@@ -49,6 +49,9 @@ var initCmd = &cobra.Command{
 		}
 		if added {
 			fmt.Fprintf(cmd.OutOrStdout(), "initialized %s in %s\n", name, root)
+			if cfg.DefaultLanguage == name {
+				fmt.Fprintln(cmd.OutOrStdout(), "default_language is now", name)
+			}
 		} else {
 			fmt.Fprintf(cmd.OutOrStdout(), "%s is already initialized in %s\n", name, root)
 		}

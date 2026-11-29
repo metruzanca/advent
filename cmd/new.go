@@ -40,7 +40,7 @@ var newCmd = &cobra.Command{
 }
 
 func init() {
-	newCmd.Flags().StringSliceVar(&newLangs, "lang", nil, "limit to initialized language(s), comma separated or repeated")
+	newCmd.Flags().StringSliceVar(&newLangs, "lang", nil, "language(s) to use, comma separated or repeated (default: default_language)")
 	newCmd.Flags().IntVar(&newDay, "day", 0, "Advent of Code day, 1-25 (defaults to today in December)")
 	newCmd.Flags().IntVar(&newYear, "year", 0, "Advent of Code year (defaults to the current year)")
 }

@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/metruzanca/advent/internal/aoc"
 	"github.com/metruzanca/advent/internal/day"
+	"github.com/metruzanca/advent/internal/lang"
 	"github.com/metruzanca/advent/internal/paths"
 )
 
@@ -115,8 +117,98 @@ func TestRunRejectsEmptyInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := &Runner{Root: root, Paths: p, Out: io.Discard, Err: io.Discard}
-	err := r.Run(context.Background(), day.Target{Year: 2024, Day: 1}, []string{"go"}, false)
-	if err == nil {
+	if _, err := r.Run(context.Background(), day.Target{Year: 2024, Day: 1}, []string{"go"}, false); err == nil {
 		t.Fatal("expected an error")
+	}
+}
+
+type fakeAdapter struct {
+	name     string
+	outputs  map[int]string
+	failPart int
+}
+
+func (f *fakeAdapter) Name() string { return f.name }
+
+func (f *fakeAdapter) Init(context.Context, string) (lang.ScaffoldResult, error) {
+	return lang.ScaffoldResult{}, nil
+}
+
+func (f *fakeAdapter) Scaffold(context.Context, string, int, int) (lang.ScaffoldResult, error) {
+	return lang.ScaffoldResult{}, nil
+}
+
+func (f *fakeAdapter) Prepare(context.Context, string, int, int) (lang.Prepared, error) {
+	return &fakePrepared{outputs: f.outputs, failPart: f.failPart}, nil
+}
+
+func (f *fakeAdapter) WatchTargets(string, int, int) []string { return nil }
+
+type fakePrepared struct {
+	outputs  map[int]string
+	failPart int
+}
+
+func (p *fakePrepared) RunPart(_ context.Context, part int, _ []byte) (lang.RunResult, error) {
+	if part == p.failPart {
+		return lang.RunResult{}, errors.New("boom")
+	}
+	return lang.RunResult{Stdout: p.outputs[part]}, nil
+}
+
+func (p *fakePrepared) Close() error { return nil }
+
+func TestRunReport(t *testing.T) {
+	root := t.TempDir()
+	p := paths.New(root)
+	if err := os.MkdirAll(filepath.Dir(p.InputFile(2024, 1)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p.InputFile(2024, 1), []byte("input\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	adapter := &fakeAdapter{name: "go", outputs: map[int]string{1: "11", 2: "22"}}
+	r := &Runner{
+		Root:     root,
+		Paths:    p,
+		Adapters: map[string]lang.Adapter{"go": adapter},
+		Out:      io.Discard,
+		Err:      io.Discard,
+	}
+	report, err := r.Run(context.Background(), day.Target{Year: 2024, Day: 1}, []string{"go"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Results["go"][1] != "11" || report.Results["go"][2] != "22" {
+		t.Fatalf("unexpected report: %+v", report)
+	}
+}
+
+func TestRunReportKeepsOnlySuccessfulParts(t *testing.T) {
+	root := t.TempDir()
+	p := paths.New(root)
+	if err := os.MkdirAll(filepath.Dir(p.InputFile(2024, 1)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p.InputFile(2024, 1), []byte("input\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	adapter := &fakeAdapter{name: "go", outputs: map[int]string{1: "11", 2: "22"}, failPart: 2}
+	r := &Runner{
+		Root:     root,
+		Paths:    p,
+		Adapters: map[string]lang.Adapter{"go": adapter},
+		Out:      io.Discard,
+		Err:      io.Discard,
+	}
+	report, err := r.Run(context.Background(), day.Target{Year: 2024, Day: 1}, []string{"go"}, false)
+	if err == nil {
+		t.Fatal("expected a run error")
+	}
+	if report.Results["go"][1] != "11" {
+		t.Fatalf("unexpected report: %+v", report)
+	}
+	if _, ok := report.Results["go"][2]; ok {
+		t.Fatalf("part 2 should not be saved: %+v", report)
 	}
 }

@@ -34,10 +34,13 @@ advent init go
 advent init gleam
 advent init js
 
+# The first init sets default_language to "go".
 export AOC_SESSION="your session cookie"
 advent new
 advent run
 ```
+
+These commands use the default language. Add `--lang gleam,js` to scaffold or run the others.
 
 If `AOC_SESSION` is not set, `advent new` creates an empty input file so you can paste the puzzle input yourself.
 
@@ -45,7 +48,7 @@ If `AOC_SESSION` is not set, `advent new` creates an empty input file so you can
 
 ### `advent init <go|gleam|js>`
 
-Creates `advent.toml`, initializes the language project, and adds the language to the config. Run it again for each language you want. It is idempotent.
+Creates `advent.toml`, initializes the language project, and adds the language to the config. Run it again for each language you want. It is idempotent. The first language initialized becomes `default_language`.
 
 ### `advent new`
 
@@ -53,7 +56,8 @@ Creates the current day's solution files and shared input files.
 
 - In December it defaults to today. Otherwise pass `--day`.
 - `--year` defaults to the current year.
-- `--lang go,js` limits the command to selected languages.
+- Without `--lang`, uses `default_language` from `advent.toml`.
+- `--lang go,js` selects multiple languages explicitly and overrides the default.
 - Existing solution files are never overwritten.
 - Existing non-empty input files are never overwritten.
 - If the input file is missing or empty and `AOC_SESSION` is set, the puzzle input is downloaded.
@@ -64,8 +68,10 @@ Creates the current day's solution files and shared input files.
 Runs the selected day.
 
 - Same `--lang`, `--day`, and `--year` flags as `new`.
+- Without `--lang`, runs `default_language` from `advent.toml`.
 - `--example` runs `inputs/<year>/<day>.example.txt` instead of the puzzle input.
 - `--watch` watches the selected language source folders and the input file, then reruns on changes.
+- `--save` writes complete results to `advent.toml`. It cannot be combined with `--example` or `--watch`.
 
 ### `advent version`
 
@@ -98,6 +104,16 @@ js/
   advent_runtime.mjs
   aoc2024/day01.js
 ```
+
+`advent.toml` stores project metadata:
+
+```toml
+version = 1
+languages = ['go', 'gleam', 'js']
+default_language = 'go'
+```
+
+The first language initialized sets `default_language`. Edit the file directly to change it. Set `default_language` to a language that is present in `languages`.
 
 Input files live in one shared place and are passed to every language. Solution files are yours. Generated entrypoints and runtime files are marked as generated and can be rewritten by `advent`.
 
@@ -182,6 +198,20 @@ export function part2(lines) { /* ... */ }
 ```
 
 The runtime detects an exported `parse` function at load time.
+
+## Saving results
+
+Use `advent run --save` to record the results of a run in `advent.toml`:
+
+```toml
+[results.2024.go]
+1 = { part1 = '123', part2 = '456' }
+
+[results.2024.js]
+1 = { part1 = '123', part2 = '456' }
+```
+
+Results are keyed by year, language, and day, then stored as strings so the exact output is preserved. Only complete results are saved: both parts must succeed. If one part fails, that language is skipped with a warning and any previously saved values are left alone. Other days and languages are never removed. Saving records the values; it does not compare later runs against them.
 
 ## How a run works
 

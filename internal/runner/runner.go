@@ -27,6 +27,11 @@ type Runner struct {
 	Err      io.Writer
 }
 
+// Report contains the successful part results from a run.
+type Report struct {
+	Results map[string]map[int]string
+}
+
 func New(root string, adapters map[string]lang.Adapter, aocClient *aoc.Client, out, errOut io.Writer) *Runner {
 	return &Runner{
 		Root:     root,
@@ -121,7 +126,8 @@ func (r *Runner) ensureExample(target day.Target) {
 	fmt.Fprintf(r.Out, "  %-6s created  %s\n", "example", r.rel(path))
 }
 
-func (r *Runner) Run(ctx context.Context, target day.Target, langs []string, example bool) error {
+func (r *Runner) Run(ctx context.Context, target day.Target, langs []string, example bool) (Report, error) {
+	report := Report{Results: make(map[string]map[int]string)}
 	inputPath := r.Paths.InputFile(target.Year, target.Day)
 	kind := "input"
 	if example {
@@ -131,41 +137,45 @@ func (r *Runner) Run(ctx context.Context, target day.Target, langs []string, exa
 	data, err := os.ReadFile(inputPath)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return fmt.Errorf("%s file does not exist: %s (run `advent new --year %d --day %d`)", kind, r.rel(inputPath), target.Year, target.Day)
+			return report, fmt.Errorf("%s file does not exist: %s (run `advent new --year %d --day %d`)", kind, r.rel(inputPath), target.Year, target.Day)
 		}
-		return fmt.Errorf("read %s: %w", r.rel(inputPath), err)
+		return report, fmt.Errorf("read %s: %w", r.rel(inputPath), err)
 	}
 	if len(data) == 0 {
 		if example {
-			return fmt.Errorf("example input is empty: %s", r.rel(inputPath))
+			return report, fmt.Errorf("example input is empty: %s", r.rel(inputPath))
 		}
-		return fmt.Errorf("input is empty: %s\nSet AOC_SESSION and run `advent new --year %d --day %d`, or paste your puzzle input", r.rel(inputPath), target.Year, target.Day)
+		return report, fmt.Errorf("input is empty: %s\nSet AOC_SESSION and run `advent new --year %d --day %d`, or paste your puzzle input", r.rel(inputPath), target.Year, target.Day)
 	}
 
 	fmt.Fprintf(r.Out, "%s\n", target)
 	var errs []error
 	for _, name := range langs {
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return report, ctx.Err()
 		}
 		adapter, ok := r.Adapters[name]
 		if !ok {
 			errs = append(errs, fmt.Errorf("unknown language %q", name))
 			continue
 		}
-		if err := r.runLanguage(ctx, adapter, target, data); err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", name, err))
+		parts, runErr := r.runLanguage(ctx, adapter, target, data)
+		if len(parts) > 0 {
+			report.Results[name] = parts
+		}
+		if runErr != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", name, runErr))
 		}
 	}
-	return errors.Join(errs...)
+	return report, errors.Join(errs...)
 }
 
-func (r *Runner) runLanguage(ctx context.Context, adapter lang.Adapter, target day.Target, input []byte) (err error) {
+func (r *Runner) runLanguage(ctx context.Context, adapter lang.Adapter, target day.Target, input []byte) (parts map[int]string, err error) {
 	prepared, err := adapter.Prepare(ctx, r.Root, target.Year, target.Day)
 	if err != nil {
 		fmt.Fprintf(r.Out, "%-6s error\n", adapter.Name())
 		r.printIndented(err.Error())
-		return errors.New("failed to prepare")
+		return nil, errors.New("failed to prepare")
 	}
 	defer func() {
 		if closeErr := prepared.Close(); closeErr != nil && err == nil {
@@ -174,6 +184,7 @@ func (r *Runner) runLanguage(ctx context.Context, adapter lang.Adapter, target d
 	}()
 
 	fmt.Fprintf(r.Out, "%-6s\n", adapter.Name())
+	parts = make(map[int]string, 2)
 	var failures int
 	for part := 1; part <= 2; part++ {
 		result, runErr := prepared.RunPart(ctx, part, input)
@@ -189,12 +200,13 @@ func (r *Runner) runLanguage(ctx context.Context, adapter lang.Adapter, target d
 			failures++
 			continue
 		}
+		parts[part] = answer
 		fmt.Fprintf(r.Out, "  part %d: %s (%s)\n", part, answer, formatDuration(result.Duration))
 	}
 	if failures > 0 {
-		return fmt.Errorf("%d part(s) failed", failures)
+		return parts, fmt.Errorf("%d part(s) failed", failures)
 	}
-	return nil
+	return parts, nil
 }
 
 var ansiPattern = regexp.MustCompile(`\x1b\[[0-9;]*[A-Za-z]`)
