@@ -3,7 +3,6 @@ package cmd
 import (
 	"context"
 	"fmt"
-	"io"
 	"os"
 	"time"
 
@@ -14,27 +13,54 @@ import (
 	"github.com/metruzanca/advent/internal/day"
 	"github.com/metruzanca/advent/internal/lang/registry"
 	"github.com/metruzanca/advent/internal/runner"
+	"github.com/metruzanca/advent/internal/ui"
 	"github.com/metruzanca/advent/internal/version"
 )
 
-var rootCmd = &cobra.Command{
-	Use:           "advent",
-	Short:         "Generate and run Advent of Code solutions in Go, Gleam, and JavaScript",
-	SilenceUsage:  true,
-	SilenceErrors: true,
-	Version:       version.Display(),
+var (
+	rootCmd         *cobra.Command
+	colorFlag       string
+	activeColorMode = ui.Auto
+)
+
+func init() {
+	rootCmd = &cobra.Command{
+		Use:           "advent",
+		Short:         "Generate and run Advent of Code solutions in Go, Gleam, and JavaScript",
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		Version:       version.Display(),
+		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+			mode, err := ui.ParseMode(colorFlag)
+			if err != nil {
+				return err
+			}
+			activeColorMode = mode
+			return nil
+		},
+	}
+	rootCmd.SetVersionTemplate("advent {{.Version}}\n")
+	rootCmd.PersistentFlags().StringVar(&colorFlag, "color", "auto", "color output: auto, always, never")
+	rootCmd.AddCommand(initCmd)
+	rootCmd.AddCommand(newCmd)
+	rootCmd.AddCommand(runCmd)
+	rootCmd.AddCommand(versionCmd)
 }
 
 func Execute(ctx context.Context) error {
 	return rootCmd.ExecuteContext(ctx)
 }
 
-func init() {
-	rootCmd.SetVersionTemplate("advent {{.Version}}\n")
-	rootCmd.AddCommand(initCmd)
-	rootCmd.AddCommand(newCmd)
-	rootCmd.AddCommand(runCmd)
-	rootCmd.AddCommand(versionCmd)
+func ActiveColorMode() ui.Mode {
+	return activeColorMode
+}
+
+func commandUI(cmd *cobra.Command) *ui.UI {
+	mode, err := ui.ParseMode(colorFlag)
+	if err != nil {
+		mode = ui.Auto
+	}
+	return ui.New(cmd.OutOrStdout(), cmd.ErrOrStderr(), mode)
 }
 
 func projectRoot() (string, error) {
@@ -61,12 +87,12 @@ func loadProject() (string, config.Config, error) {
 	return root, cfg, nil
 }
 
-func newRunner(root string, out, errOut io.Writer) *runner.Runner {
+func newRunner(root string, u *ui.UI) *runner.Runner {
 	var client *aoc.Client
 	if session := os.Getenv("AOC_SESSION"); session != "" {
 		client = aoc.New(session)
 	}
-	return runner.New(root, registry.All(), client, out, errOut)
+	return runner.New(root, registry.All(), client, u)
 }
 
 func resolveTarget(yearFlag, dayFlag int) (day.Target, error) {

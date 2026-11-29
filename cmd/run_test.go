@@ -10,6 +10,7 @@ import (
 	"github.com/metruzanca/advent/internal/config"
 	"github.com/metruzanca/advent/internal/day"
 	"github.com/metruzanca/advent/internal/runner"
+	"github.com/metruzanca/advent/internal/ui"
 )
 
 func TestSaveResultsSavesSuccessfulParts(t *testing.T) {
@@ -25,7 +26,8 @@ func TestSaveResultsSavesSuccessfulParts(t *testing.T) {
 		"gleam": {2: "22"},
 	}}
 	var out, errOut bytes.Buffer
-	if err := saveResults(root, cfg, target, report, &out, &errOut); err != nil {
+	u := ui.New(&out, &errOut, ui.Never)
+	if err := saveResults(root, cfg, target, report, u); err != nil {
 		t.Fatal(err)
 	}
 
@@ -71,8 +73,9 @@ func TestSaveResultsPreservesPreviouslySavedPart(t *testing.T) {
 	cfg.AddLanguage("go")
 	cfg.SetResult(2024, "go", 1, 2, "old2")
 	var out, errOut bytes.Buffer
+	u := ui.New(&out, &errOut, ui.Never)
 	report := runner.Report{Results: map[string]map[int]string{"go": {1: "new1"}}}
-	if err := saveResults(root, cfg, day.Target{Year: 2024, Day: 1}, report, &out, &errOut); err != nil {
+	if err := saveResults(root, cfg, day.Target{Year: 2024, Day: 1}, report, u); err != nil {
 		t.Fatal(err)
 	}
 
@@ -94,7 +97,8 @@ func TestSaveResultsWithNoSuccessfulParts(t *testing.T) {
 	cfg.AddLanguage("go")
 	report := runner.Report{Results: map[string]map[int]string{}}
 	var out, errOut bytes.Buffer
-	if err := saveResults(root, cfg, day.Target{Year: 2024, Day: 1}, report, &out, &errOut); err != nil {
+	u := ui.New(&out, &errOut, ui.Never)
+	if err := saveResults(root, cfg, day.Target{Year: 2024, Day: 1}, report, u); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(root, config.FileName)); !os.IsNotExist(err) {
@@ -105,5 +109,20 @@ func TestSaveResultsWithNoSuccessfulParts(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "saved results") {
 		t.Fatalf("unexpected stdout: %s", out.String())
+	}
+}
+
+func TestSaveResultsAlwaysUsesANSI(t *testing.T) {
+	root := t.TempDir()
+	cfg := config.New()
+	cfg.AddLanguage("go")
+	report := runner.Report{Results: map[string]map[int]string{"go": {1: "11"}}}
+	var out, errOut bytes.Buffer
+	u := ui.New(&out, &errOut, ui.Always)
+	if err := saveResults(root, cfg, day.Target{Year: 2024, Day: 1}, report, u); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "\x1b[") {
+		t.Fatalf("expected ANSI output, got %q", out.String())
 	}
 }

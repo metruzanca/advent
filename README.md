@@ -77,6 +77,20 @@ Runs the selected day.
 
 Prints the release version, commit, build date, and Go version. A plain `advent --version` prints the short version.
 
+## Terminal color
+
+Command output uses color when stdout or stderr is a terminal. Piped output is plain by default.
+
+```sh
+advent run                     # auto
+advent run --color=always      # force color, even when piped
+advent run --color=never       # disable color
+NO_COLOR=1 advent run          # disable automatic color
+CLICOLOR_FORCE=1 advent run    # force automatic color
+```
+
+Answers and file paths are not styled, so copying them from the terminal does not include ANSI escapes. `--color=always` overrides `NO_COLOR`.
+
 ## Layout
 
 ```text

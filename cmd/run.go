@@ -3,7 +3,6 @@ package cmd
 import (
 	"errors"
 	"fmt"
-	"io"
 	"sort"
 	"strings"
 	"time"
@@ -14,6 +13,7 @@ import (
 	"github.com/metruzanca/advent/internal/day"
 	"github.com/metruzanca/advent/internal/paths"
 	"github.com/metruzanca/advent/internal/runner"
+	"github.com/metruzanca/advent/internal/ui"
 	"github.com/metruzanca/advent/internal/watch"
 )
 
@@ -49,18 +49,19 @@ var runCmd = &cobra.Command{
 		if runSave && runWatch {
 			return errors.New("--save cannot be used with --watch")
 		}
-		r := newRunner(root, cmd.OutOrStdout(), cmd.ErrOrStderr())
+		u := commandUI(cmd)
+		r := newRunner(root, u)
 		if !runWatch {
 			report, runErr := r.Run(cmd.Context(), target, langs, runExample)
 			if !runSave {
 				return runErr
 			}
-			saveErr := saveResults(root, cfg, target, report, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			saveErr := saveResults(root, cfg, target, report, u)
 			return errors.Join(runErr, saveErr)
 		}
 
 		if _, err := r.Run(cmd.Context(), target, langs, runExample); err != nil {
-			fmt.Fprintf(cmd.ErrOrStderr(), "advent: %v\n", err)
+			fmt.Fprintf(u.Err, "%s %v\n", u.StyleErr(ui.Error, "advent:"), err)
 		}
 
 		p := paths.New(root)
@@ -85,16 +86,20 @@ var runCmd = &cobra.Command{
 			if len(runLangs) == 0 {
 				runLangs = langs
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "\n[%s] change detected, running %v\n", time.Now().Format("15:04:05"), runLangs)
+			fmt.Fprintf(u.Out, "\n%s %s %s\n",
+				u.StyleOut(ui.Dim, "["+time.Now().Format("15:04:05")+"]"),
+				u.StyleOut(ui.Warning, "change detected, running"),
+				u.StyleOut(ui.Language, strings.Join(runLangs, ", ")),
+			)
 			if _, err := r.Run(cmd.Context(), target, runLangs, runExample); err != nil {
-				fmt.Fprintf(cmd.ErrOrStderr(), "advent: %v\n", err)
+				fmt.Fprintf(u.Err, "%s %v\n", u.StyleErr(ui.Error, "advent:"), err)
 			}
 			return nil
 		})
 	},
 }
 
-func saveResults(root string, cfg config.Config, target day.Target, report runner.Report, out, errOut io.Writer) error {
+func saveResults(root string, cfg config.Config, target day.Target, report runner.Report, u *ui.UI) error {
 	langs := make([]string, 0, len(report.Results))
 	for lang := range report.Results {
 		langs = append(langs, lang)
@@ -116,17 +121,21 @@ func saveResults(root string, cfg config.Config, target day.Target, report runne
 		if len(saved) == 0 {
 			continue
 		}
-		fmt.Fprintf(out, "  %-6s saved    %s\n", lang, strings.Join(saved, ", "))
+		fmt.Fprintf(u.Out, "  %s %s %s\n",
+			u.StyleOut(ui.Language, fmt.Sprintf("%-6s", lang)),
+			u.StyleOut(ui.Success, fmt.Sprintf("%-8s", "saved")),
+			strings.Join(saved, ", "),
+		)
 		savedParts += len(saved)
 	}
 	if savedParts == 0 {
-		fmt.Fprintln(errOut, "no results to save")
+		fmt.Fprintln(u.Err, u.StyleErr(ui.Warning, "no results to save"))
 		return nil
 	}
 	if err := config.Save(root, cfg); err != nil {
 		return fmt.Errorf("save results: %w", err)
 	}
-	fmt.Fprintf(out, "saved results to %s\n", config.FileName)
+	fmt.Fprintf(u.Out, "%s %s\n", u.StyleOut(ui.Success, "saved results to"), config.FileName)
 	return nil
 }
 

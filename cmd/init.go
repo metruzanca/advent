@@ -10,6 +10,7 @@ import (
 	"github.com/metruzanca/advent/internal/config"
 	"github.com/metruzanca/advent/internal/lang/registry"
 	"github.com/metruzanca/advent/internal/paths"
+	"github.com/metruzanca/advent/internal/ui"
 )
 
 var initCmd = &cobra.Command{
@@ -36,6 +37,7 @@ var initCmd = &cobra.Command{
 			}
 			cfg = config.New()
 		}
+		u := commandUI(cmd)
 		adapter := registry.All()[name]
 		result, err := adapter.Init(cmd.Context(), root)
 		p := paths.New(root)
@@ -43,7 +45,7 @@ var initCmd = &cobra.Command{
 			if p.IsSupport(path) {
 				continue
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "created %s\n", rel(root, path))
+			fmt.Fprintf(u.Out, "%s %s\n", u.StyleOut(ui.Success, "created"), rel(root, path))
 		}
 		if err != nil {
 			return err
@@ -53,12 +55,12 @@ var initCmd = &cobra.Command{
 			return err
 		}
 		if added {
-			fmt.Fprintf(cmd.OutOrStdout(), "initialized %s in %s\n", name, root)
+			fmt.Fprintf(u.Out, "%s %s in %s\n", u.StyleOut(ui.Success, "initialized"), u.StyleOut(ui.Language, name), root)
 			if cfg.DefaultLanguage == name {
-				fmt.Fprintln(cmd.OutOrStdout(), "default_language is now", name)
+				fmt.Fprintf(u.Out, "%s %s\n", u.StyleOut(ui.Dim, "default_language is now"), u.StyleOut(ui.Language, name))
 			}
 		} else {
-			fmt.Fprintf(cmd.OutOrStdout(), "%s is already initialized in %s\n", name, root)
+			fmt.Fprintf(u.Out, "%s %s in %s\n", u.StyleOut(ui.Language, name), u.StyleOut(ui.Warning, "is already initialized in"), root)
 		}
 		return nil
 	},

@@ -16,6 +16,7 @@ import (
 	"github.com/metruzanca/advent/internal/fsutil"
 	"github.com/metruzanca/advent/internal/lang"
 	"github.com/metruzanca/advent/internal/paths"
+	"github.com/metruzanca/advent/internal/ui"
 )
 
 type Runner struct {
@@ -25,6 +26,7 @@ type Runner struct {
 	AOC      *aoc.Client
 	Out      io.Writer
 	Err      io.Writer
+	UI       *ui.UI
 }
 
 // Report contains the successful part results from a run.
@@ -32,19 +34,45 @@ type Report struct {
 	Results map[string]map[int]string
 }
 
-func New(root string, adapters map[string]lang.Adapter, aocClient *aoc.Client, out, errOut io.Writer) *Runner {
-	return &Runner{
+func New(root string, adapters map[string]lang.Adapter, aocClient *aoc.Client, u *ui.UI) *Runner {
+	r := &Runner{
 		Root:     root,
 		Paths:    paths.New(root),
 		Adapters: adapters,
 		AOC:      aocClient,
-		Out:      out,
-		Err:      errOut,
+		UI:       u,
 	}
+	if u != nil {
+		r.Out = u.Out
+		r.Err = u.Err
+	}
+	return r
+}
+
+func (r *Runner) styleOut(style ui.Style, text string) string {
+	if r.UI == nil {
+		return text
+	}
+	return r.UI.StyleOut(style, text)
+}
+
+func (r *Runner) styleErr(style ui.Style, text string) string {
+	if r.UI == nil {
+		return text
+	}
+	return r.UI.StyleErr(style, text)
+}
+
+func (r *Runner) row(w io.Writer, label string, labelStyle ui.Style, status string, statusStyle ui.Style, detail string) {
+	fmt.Fprintf(w, "  %s %s %s\n",
+		r.styleOut(labelStyle, fmt.Sprintf("%-6s", label)),
+		r.styleOut(statusStyle, fmt.Sprintf("%-8s", status)),
+		detail,
+	)
 }
 
 func (r *Runner) Scaffold(ctx context.Context, target day.Target, langs []string) error {
-	fmt.Fprintf(r.Out, "%s\n", target)
+	fmt.Fprintln(r.Out, r.styleOut(ui.Header, target.String()))
 	r.ensureInput(ctx, target)
 	r.ensureExample(target)
 
@@ -58,18 +86,18 @@ func (r *Runner) Scaffold(ctx context.Context, target day.Target, langs []string
 		result, err := adapter.Scaffold(ctx, r.Root, target.Year, target.Day)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s failed to scaffold", name))
-			fmt.Fprintf(r.Err, "warning: %s: %s\n", name, stripANSI(err.Error()))
+			fmt.Fprintf(r.Err, "%s %s: %s\n", r.styleErr(ui.Warning, "warning:"), r.styleErr(ui.Language, name), stripANSI(err.Error()))
 			continue
 		}
 		for _, path := range result.Created {
 			if r.Paths.IsSupport(path) {
 				continue
 			}
-			fmt.Fprintf(r.Out, "  %-6s wrote    %s\n", name, r.rel(path))
+			r.row(r.Out, name, ui.Language, "wrote", ui.Success, r.rel(path))
 		}
 		for _, path := range result.Skipped {
 			if r.isDayFile(name, target, path) {
-				fmt.Fprintf(r.Out, "  %-6s kept     %s\n", name, r.rel(path))
+				r.row(r.Out, name, ui.Language, "kept", ui.Dim, r.rel(path))
 			}
 		}
 	}
@@ -80,53 +108,53 @@ func (r *Runner) ensureInput(ctx context.Context, target day.Target) {
 	path := r.Paths.InputFile(target.Year, target.Day)
 	data, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
-		fmt.Fprintf(r.Err, "warning: read %s: %v\n", r.rel(path), err)
+		fmt.Fprintf(r.Err, "%s read %s: %v\n", r.styleErr(ui.Warning, "warning:"), r.rel(path), err)
 		return
 	}
 	if err == nil && len(data) > 0 {
-		fmt.Fprintf(r.Out, "  %-6s using    %s\n", "input", r.rel(path))
+		r.row(r.Out, "input", ui.Bold, "using", ui.Dim, r.rel(path))
 		return
 	}
 	if os.IsNotExist(err) {
 		if err := fsutil.WriteAtomic(path, nil, 0o644); err != nil {
-			fmt.Fprintf(r.Err, "warning: create %s: %v\n", r.rel(path), err)
+			fmt.Fprintf(r.Err, "%s create %s: %v\n", r.styleErr(ui.Warning, "warning:"), r.rel(path), err)
 			return
 		}
-		fmt.Fprintf(r.Out, "  %-6s created  %s\n", "input", r.rel(path))
+		r.row(r.Out, "input", ui.Bold, "created", ui.Success, r.rel(path))
 	} else {
-		fmt.Fprintf(r.Out, "  %-6s empty    %s\n", "input", r.rel(path))
+		r.row(r.Out, "input", ui.Bold, "empty", ui.Warning, r.rel(path))
 	}
 
 	if r.AOC == nil || r.AOC.Session == "" {
-		fmt.Fprintf(r.Out, "  %-6s skipped  input download (AOC_SESSION is not set)\n", "input")
+		r.row(r.Out, "input", ui.Bold, "skipped", ui.Warning, "input download (AOC_SESSION is not set)")
 		return
 	}
 	body, err := r.AOC.FetchInput(ctx, target.Year, target.Day)
 	if err != nil {
-		fmt.Fprintf(r.Err, "warning: could not download input: %v\n", err)
+		fmt.Fprintf(r.Err, "%s could not download input: %v\n", r.styleErr(ui.Warning, "warning:"), err)
 		return
 	}
 	if err := fsutil.WriteAtomic(path, body, 0o644); err != nil {
-		fmt.Fprintf(r.Err, "warning: write %s: %v\n", r.rel(path), err)
+		fmt.Fprintf(r.Err, "%s write %s: %v\n", r.styleErr(ui.Warning, "warning:"), r.rel(path), err)
 		return
 	}
-	fmt.Fprintf(r.Out, "  %-6s fetched  %s\n", "input", r.rel(path))
+	r.row(r.Out, "input", ui.Bold, "fetched", ui.Success, r.rel(path))
 }
 
 func (r *Runner) ensureExample(target day.Target) {
 	path := r.Paths.ExampleFile(target.Year, target.Day)
 	if _, err := os.Stat(path); err == nil {
-		fmt.Fprintf(r.Out, "  %-6s using    %s\n", "example", r.rel(path))
+		r.row(r.Out, "example", ui.Bold, "using", ui.Dim, r.rel(path))
 		return
 	} else if !os.IsNotExist(err) {
-		fmt.Fprintf(r.Err, "warning: stat %s: %v\n", r.rel(path), err)
+		fmt.Fprintf(r.Err, "%s stat %s: %v\n", r.styleErr(ui.Warning, "warning:"), r.rel(path), err)
 		return
 	}
 	if err := fsutil.WriteAtomic(path, nil, 0o644); err != nil {
-		fmt.Fprintf(r.Err, "warning: create %s: %v\n", r.rel(path), err)
+		fmt.Fprintf(r.Err, "%s create %s: %v\n", r.styleErr(ui.Warning, "warning:"), r.rel(path), err)
 		return
 	}
-	fmt.Fprintf(r.Out, "  %-6s created  %s\n", "example", r.rel(path))
+	r.row(r.Out, "example", ui.Bold, "created", ui.Success, r.rel(path))
 }
 
 func (r *Runner) Run(ctx context.Context, target day.Target, langs []string, example bool) (Report, error) {
@@ -151,7 +179,7 @@ func (r *Runner) Run(ctx context.Context, target day.Target, langs []string, exa
 		return report, fmt.Errorf("input is empty: %s\nSet AOC_SESSION and run `advent new --year %d --day %d`, or paste your puzzle input", r.rel(inputPath), target.Year, target.Day)
 	}
 
-	fmt.Fprintf(r.Out, "%s\n", target)
+	fmt.Fprintln(r.Out, r.styleOut(ui.Header, target.String()))
 	var errs []error
 	for _, name := range langs {
 		if ctx.Err() != nil {
@@ -176,7 +204,7 @@ func (r *Runner) Run(ctx context.Context, target day.Target, langs []string, exa
 func (r *Runner) runLanguage(ctx context.Context, adapter lang.Adapter, target day.Target, input []byte) (parts map[int]string, err error) {
 	prepared, err := adapter.Prepare(ctx, r.Root, target.Year, target.Day)
 	if err != nil {
-		fmt.Fprintf(r.Out, "%-6s error\n", adapter.Name())
+		fmt.Fprintf(r.Out, "%s %s\n", r.styleOut(ui.Language, fmt.Sprintf("%-6s", adapter.Name())), r.styleOut(ui.Error, "error"))
 		r.printIndented(err.Error())
 		return nil, errors.New("failed to prepare")
 	}
@@ -186,25 +214,29 @@ func (r *Runner) runLanguage(ctx context.Context, adapter lang.Adapter, target d
 		}
 	}()
 
-	fmt.Fprintf(r.Out, "%-6s\n", adapter.Name())
+	fmt.Fprintln(r.Out, r.styleOut(ui.Language, fmt.Sprintf("%-6s", adapter.Name())))
 	parts = make(map[int]string, 2)
 	var failures int
 	for part := 1; part <= 2; part++ {
 		result, runErr := prepared.RunPart(ctx, part, input)
 		if runErr != nil {
-			fmt.Fprintf(r.Out, "  part %d: error\n", part)
+			fmt.Fprintf(r.Out, "  %s %s\n", r.styleOut(ui.Bold, fmt.Sprintf("part %d:", part)), r.styleOut(ui.Error, "error"))
 			r.printIndented(runErr.Error())
 			failures++
 			continue
 		}
 		answer := strings.TrimSpace(result.Stdout)
 		if answer == "" {
-			fmt.Fprintf(r.Out, "  part %d: (no output)\n", part)
+			fmt.Fprintf(r.Out, "  %s %s\n", r.styleOut(ui.Bold, fmt.Sprintf("part %d:", part)), r.styleOut(ui.Warning, "(no output)"))
 			failures++
 			continue
 		}
 		parts[part] = answer
-		fmt.Fprintf(r.Out, "  part %d: %s (%s)\n", part, answer, formatDuration(result.Duration))
+		fmt.Fprintf(r.Out, "  %s %s %s\n",
+			r.styleOut(ui.Bold, fmt.Sprintf("part %d:", part)),
+			answer,
+			r.styleOut(ui.Dim, "("+formatDuration(result.Duration)+")"),
+		)
 	}
 	if failures > 0 {
 		return parts, fmt.Errorf("%d part(s) failed", failures)
