@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -96,11 +95,12 @@ func newRunner(root string, u *ui.UI) *runner.Runner {
 }
 
 func resolveTarget(yearFlag, dayFlag int) (day.Target, error) {
-	target, err := day.Resolve(time.Now(), yearFlag, dayFlag)
+	now := day.Now()
+	target, err := day.Resolve(now, yearFlag, dayFlag)
 	if err != nil {
 		return day.Target{}, err
 	}
-	if target.Year > time.Now().Year()+1 {
+	if target.Year > now.Year()+1 {
 		return day.Target{}, fmt.Errorf("year %d is too far in the future", target.Year)
 	}
 	return target, nil

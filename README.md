@@ -27,7 +27,7 @@ Or download a release binary.
 mkdir aoc
 cd aoc
 advent init go
-advent new # if december, will use today's day
+advent new # if december, will use today's day (UTC-5/EST)
 advent run # if december, will use today's day
 ```
 ## Solution file examples:

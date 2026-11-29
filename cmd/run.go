@@ -225,8 +225,8 @@ func saveResults(root string, cfg config.Config, target day.Target, report runne
 
 func init() {
 	runCmd.Flags().StringSliceVar(&runLangs, "lang", nil, "language(s) to use, comma separated or repeated (default: default_language)")
-	runCmd.Flags().IntVar(&runDay, "day", 0, "Advent of Code day, 1-25 (defaults to today in December)")
-	runCmd.Flags().IntVar(&runYear, "year", 0, "Advent of Code year (defaults to the current year)")
+	runCmd.Flags().IntVar(&runDay, "day", 0, "Advent of Code day, 1-25 (defaults to today in December, UTC-5/EST)")
+	runCmd.Flags().IntVar(&runYear, "year", 0, "Advent of Code year (defaults to the current year, UTC-5/EST)")
 	runCmd.Flags().BoolVar(&runExample, "example", false, "run the example input instead of the puzzle input")
 	runCmd.Flags().BoolVarP(&runWatch, "watch", "w", false, "watch the language source folders and rerun on changes")
 	runCmd.Flags().BoolVar(&runSave, "save", false, "save successful part results to advent.toml (timings with --time)")

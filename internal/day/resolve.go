@@ -5,6 +5,17 @@ import (
 	"time"
 )
 
+// Location is the Advent of Code release timezone: fixed UTC-5 (EST).
+// It only matters for choosing the default day and year in December, since that
+// is when AoC unlocks puzzles at midnight EST. Machines in other timezones can
+// then run `advent new` and `advent run` without flags and get the right day.
+var Location = time.FixedZone("EST", -5*60*60)
+
+// Now returns the current time in the AoC release timezone.
+func Now() time.Time {
+	return time.Now().In(Location)
+}
+
 type Target struct {
 	Year int
 	Day  int
