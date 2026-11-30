@@ -86,7 +86,7 @@ func newPainter(w io.Writer, mode Mode) painter {
 	force := envForced()
 	enabled := mode == Always
 	if mode == Auto {
-		enabled = !envDisabled() && (force || isTerminal(w))
+		enabled = !envDisabled() && (force || IsTerminal(w))
 	}
 	if !enabled || w == nil {
 		return painter{}
@@ -147,7 +147,8 @@ func envForced() bool {
 	return value != "" && value != "0"
 }
 
-func isTerminal(w io.Writer) bool {
+// IsTerminal reports whether w is an interactive terminal.
+func IsTerminal(w io.Writer) bool {
 	f, ok := w.(*os.File)
 	if !ok {
 		return false

@@ -38,6 +38,90 @@ func TestCSharpAliases(t *testing.T) {
 	}
 }
 
+func TestToolCommandsRoundTrip(t *testing.T) {
+	root := t.TempDir()
+	cfg := New()
+	cfg.AddLanguage("js")
+	cfg.AddLanguage("python")
+	cfg.SetCommand("js", "bun")
+	cfg.SetCommand("python", "python3.14")
+	cfg.SetResult(2024, "js", 1, 1, "6")
+	if err := Save(root, cfg); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, want := range []string{"[js]", "[python]", "bun", "python3.14"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("expected %q in:\n%s", want, text)
+		}
+	}
+	if strings.Index(text, "[js]") > strings.Index(text, "[results]") {
+		t.Fatalf("tool tables should come before results:\n%s", text)
+	}
+
+	loaded, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := loaded.Command("js"); got != "bun" {
+		t.Fatalf("js command: got %q, want bun", got)
+	}
+	if got := loaded.Command("python"); got != "python3.14" {
+		t.Fatalf("python command: got %q, want python3.14", got)
+	}
+	if got := loaded.Command("go"); got != "" {
+		t.Fatalf("go command: got %q, want empty", got)
+	}
+}
+
+func TestToolCommandAliasTable(t *testing.T) {
+	root := t.TempDir()
+	data := "version = 1\nlanguages = ['js']\n\n[javascript]\ncmd = 'deno'\n"
+	if err := os.WriteFile(filepath.Join(root, FileName), []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := loaded.Command("js"); got != "deno" {
+		t.Fatalf("got %q, want deno", got)
+	}
+}
+
+func TestToolCommandRejectsNonTable(t *testing.T) {
+	root := t.TempDir()
+	data := "version = 1\nlanguages = ['python']\npython = 'python3'\n"
+	if err := os.WriteFile(filepath.Join(root, FileName), []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(root); err == nil || !strings.Contains(err.Error(), "must be a table") {
+		t.Fatalf("got %v, want table error", err)
+	}
+}
+
+func TestSetCommandWithEmptyValueRemovesTable(t *testing.T) {
+	root := t.TempDir()
+	cfg := New()
+	cfg.AddLanguage("go")
+	cfg.SetCommand("go", "go")
+	cfg.SetCommand("go", "")
+	if err := Save(root, cfg); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "[go]") {
+		t.Fatalf("empty command should not be saved:\n%s", data)
+	}
+}
+
 func TestSaveLoadRoundTrip(t *testing.T) {
 	root := t.TempDir()
 	cfg := New()

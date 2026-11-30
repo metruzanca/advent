@@ -3,11 +3,12 @@
 This guide lists every step needed to add a language to advent. It uses the
 existing adapters (`go`, `gleam`, `js`, `cs`) as reference implementations.
 
-A language is an adapter that knows three things:
+A language is an adapter that knows four things:
 
-1. how to create its project and generated runner files,
-2. how to create a day's solution file,
-3. how to build and run one part of one day against a stream of input.
+1. which executables it can run with, and how to read their versions,
+2. how to create its project and generated runner files,
+3. how to create a day's solution file,
+4. how to build and run one part of one day against a stream of input.
 
 Everything else, inputs, examples, results, timing comparisons, and watch
 mode, is shared by all languages.
@@ -52,19 +53,29 @@ Defined in `internal/lang/adapter.go`:
 type Adapter interface {
 	Name() string
 
+	// Tool describes the executables this language can run with.
+	Tool() Tool
+
 	// Init creates the language project and generated runtime files.
-	Init(ctx context.Context, root string) (ScaffoldResult, error)
+	Init(ctx context.Context, root, command string) (ScaffoldResult, error)
 
 	// Scaffold creates the files for a specific day without touching existing
 	// user solution files.
-	Scaffold(ctx context.Context, root string, year, day int) (ScaffoldResult, error)
+	Scaffold(ctx context.Context, root string, year, day int, command string) (ScaffoldResult, error)
 
 	// Prepare builds whatever is needed to run a day.
-	Prepare(ctx context.Context, root string, year, day int) (Prepared, error)
+	Prepare(ctx context.Context, root string, year, day int, command string) (Prepared, error)
 
 	// WatchTargets returns files or directories whose changes should trigger a
 	// rerun of this language.
 	WatchTargets(root string, year, day int) []string
+}
+
+type Tool struct {
+	Default        string   // used when advent.toml has no [<lang>] cmd
+	Candidates     []string // executable names looked up on PATH, in order
+	VersionArgs    []string // arguments that print the version
+	MinimumVersion string   // optional, for example "3.9"
 }
 
 type Prepared interface {
@@ -78,6 +89,12 @@ Rules every adapter must follow:
 - `Init` is idempotent and must not require the language toolchain. Missing
   `go`, `dotnet`, etc. is reported in `Prepare`, as
   `&lang.MissingToolchainError{Tool: ..., Hint: ...}`.
+- `command` is the executable chosen in `advent.toml`, possibly empty. Resolve
+  it with `lang.CommandOrDefault(command, "<default>")` and use it for every
+  build and run command. Never hardcode the executable once `Tool()` exists.
+- `Tool()` advertises the executables `advent init` can offer. `Candidates`
+  should include every reasonable name on PATH and `MinimumVersion` should
+  hide versions your runtime cannot support.
 - `Init` never overwrites user-owned files. Use `fsutil.WriteIfMissing` for
   project files and solution templates, `fsutil.WriteIfChanged` only for
   generated files.
@@ -163,7 +180,15 @@ func New() *Adapter { return &Adapter{} }
 
 func (a *Adapter) Name() string { return "mylang" }
 
-func (a *Adapter) Init(ctx context.Context, root string) (lang.ScaffoldResult, error) {
+func (a *Adapter) Tool() lang.Tool {
+	return lang.Tool{
+		Default:     "mylang",
+		Candidates:  []string{"mylang", "mylang-next"},
+		VersionArgs: []string{"--version"},
+	}
+}
+
+func (a *Adapter) Init(ctx context.Context, root, command string) (lang.ScaffoldResult, error) {
 	var result lang.ScaffoldResult
 	p := paths.New(root)
 	// Write project files with fsutil.WriteIfMissing, generated files with
@@ -172,8 +197,8 @@ func (a *Adapter) Init(ctx context.Context, root string) (lang.ScaffoldResult, e
 	return result, nil
 }
 
-func (a *Adapter) Scaffold(ctx context.Context, root string, year, day int) (lang.ScaffoldResult, error) {
-	result, err := a.Init(ctx, root)
+func (a *Adapter) Scaffold(ctx context.Context, root string, year, day int, command string) (lang.ScaffoldResult, error) {
+	result, err := a.Init(ctx, root, command)
 	if err != nil {
 		return result, err
 	}
@@ -187,9 +212,10 @@ func (a *Adapter) Scaffold(ctx context.Context, root string, year, day int) (lan
 	return result, nil
 }
 
-func (a *Adapter) Prepare(ctx context.Context, root string, year, day int) (lang.Prepared, error) {
-	if _, err := exec.LookPath("mylang"); err != nil {
-		return nil, &lang.MissingToolchainError{Tool: "mylang", Hint: "install it from ..."}
+func (a *Adapter) Prepare(ctx context.Context, root string, year, day int, command string) (lang.Prepared, error) {
+	mylangCmd := lang.CommandOrDefault(command, "mylang")
+	if _, err := exec.LookPath(mylangCmd); err != nil {
+		return nil, &lang.MissingToolchainError{Tool: mylangCmd, Hint: "install it from ..."}
 	}
 	p := paths.New(root)
 	if _, err := os.Stat(p.MyLangDayFile(year, day)); err != nil {
@@ -198,11 +224,14 @@ func (a *Adapter) Prepare(ctx context.Context, root string, year, day int) (lang
 		}
 		return nil, err
 	}
-	// Build here, with ctx and captured stdout/stderr.
-	return &prepared{/* ... */}, nil
+	// Build here with mylangCmd, with ctx and captured stdout/stderr.
+	return &prepared{command: mylangCmd /* ... */}, nil
 }
 
-type prepared struct{ /* ... */ }
+type prepared struct {
+	command string
+	// ...
+}
 
 func (p *prepared) RunPart(ctx context.Context, part int, input []byte) (lang.RunResult, error) {
 	// Run the program with cmd.Stdin = bytes.NewReader(input) and
@@ -232,7 +261,7 @@ stderr into buffers, prefer stderr for build and run failures, and keep the
 #### Hidden runner strategies
 
 Some toolchains need a separate entry point that imports the user's solution.
-The existing adapters cover four patterns:
+The existing adapters cover five patterns:
 
 | Language | Pattern |
 |---|---|
@@ -240,16 +269,37 @@ The existing adapters cover four patterns:
 | Gleam | Hidden Gleam project in `.advent/gleam` with a path dependency on the user's project, one generated module per day. |
 | JavaScript | No separate project: a hidden `.mjs` runtime imports the user's day file by path. |
 | C# | Hidden console project in `.advent/cs/runner` with a `ProjectReference` to the user's class library. `Program.cs` is regenerated per day, then the built DLL is executed with `dotnet <dll>`. |
+| Python | No separate project: a hidden `.py` runtime inserts the user's `python/` directory on `sys.path`, imports the day module, and reads stdin. |
 
 Pick the simplest pattern that works for the toolchain. Prefer detecting the
-`Parse` step at runtime (JavaScript and C# use reflection or duck typing) over
-parsing user source, because parsing breaks as soon as a user writes unusual
-syntax.
+`Parse` step at runtime (JavaScript, C#, and Python use duck typing or
+reflection) over parsing user source, because parsing breaks as soon as a user
+writes unusual syntax.
 
 Build outputs and toolchain caches should live outside the user's source
 tree, either in `.advent/` or a temporary directory removed by `Close`.
 
-### 3.3 Register the adapter
+### 3.3 Describe the executable
+
+`Tool()` drives `advent init`. The command chosen by the user is stored in
+`advent.toml`:
+
+```toml
+[mylang]
+cmd = 'mylang-next'
+```
+
+`internal/toolchain` then looks up each candidate on PATH, runs
+`VersionArgs`, drops versions below `MinimumVersion`, deduplicates binaries
+that resolve to the same path, and shows a `huh` select when more than one is
+available. In non-interactive runs it keeps the configured command or picks
+the first candidate, so tests and CI never prompt.
+
+List multiple candidates when the language has interchangeable runtimes, like
+JavaScript's `node`, `bun`, and `deno`. A candidate's basename can select
+different CLI arguments in `RunPart` if a runtime needs flags.
+
+### 3.4 Register the adapter
 
 In `internal/lang/registry/registry.go`, import the package and append the
 adapter:
@@ -260,11 +310,12 @@ adapters := []lang.Adapter{
     gleam.New(),
     javascript.New(),
     csharp.New(),
+    python.New(),
     mylang.New(),
 }
 ```
 
-### 3.4 Add the language name and aliases
+### 3.5 Add the language name and aliases
 
 In `internal/config/config.go`:
 
@@ -277,31 +328,39 @@ In `internal/config/config.go`:
    ```
 
    ```go
-   case "go", "gleam", "js", "cs", "mylang":
+   case "go", "gleam", "js", "cs", "python", "mylang":
        return true
    ```
 
    ```go
-   return fmt.Errorf("unsupported language %q (expected go, gleam, js, cs, or mylang)", name)
+   return fmt.Errorf("unsupported language %q (expected go, gleam, js, cs, python, or mylang)", name)
    ```
 
 2. Update the "no languages initialized" error in `ResolveLanguages` so it
    lists the new name:
 
    ```go
-   errors.New("no languages initialized; run `advent init <go|gleam|js|cs|mylang>` first")
+   errors.New("no languages initialized; run `advent init <go|gleam|js|cs|python|mylang>` first")
    ```
 
 Add a small test in `internal/config/config_test.go` for each alias.
 
-### 3.5 Update CLI strings
+The `[<lang>] cmd` setting needs no per-language code: `parseTools` reads
+every known language table, `Config.Command` returns it, and `Save` rewrites
+the tables. Just make sure `KnownLanguage` includes the new name.
+
+### 3.6 Update CLI strings
 
 - `cmd/init.go`: the `Use` string, for example
-  `init <go|gleam|js|cs|mylang>`.
+  `init <go|gleam|js|cs|python|mylang>`.
 - `cmd/root.go`: the root command's `Short` description and the
   `advent.toml not found` error message, which repeats the `init` list.
 
-### 3.6 Teach the runner about the day file
+The rest of `advent init` is generic: it discovers `Tool().Candidates`, shows
+versions with `huh` when several are installed, and stores the choice with
+`cfg.SetCommand`.
+
+### 3.7 Teach the runner about the day file
 
 `Runner.Scaffold` prints `kept` when a solution file already exists. That
 requires the path comparison in `internal/runner/runner.go`:
@@ -314,21 +373,21 @@ case "mylang":
 Without this, a rerun of `advent new` still works, but it stays silent about
 the untouched file.
 
-### 3.7 Handle watch mode
+### 3.8 Handle watch mode
 
 Add build output directory names to the skip list in
 `internal/watch/watch.go` (`addRecursive`) if the toolchain creates them
 inside a watched directory:
 
 ```go
-case ".git", "bin", "build", "node_modules", "obj", "target":
+case ".git", ".venv", "__pycache__", "bin", "build", "node_modules", "obj", "target", "venv":
 ```
 
 If generated runner code lives inside a directory that also holds build
 output, return the generated files themselves from `WatchTargets` instead of
 the directory, so advent does not react to its own build.
 
-### 3.8 Write tests
+### 3.9 Write tests
 
 Add `internal/lang/<lang>/<lang>_test.go` with:
 
@@ -337,9 +396,12 @@ Add `internal/lang/<lang>/<lang>_test.go` with:
 - An old layout test if applicable.
 - Tests for any custom project handling, for example preserving a user's
   target framework or rejecting an incompatible project type.
+- A `Tool()` test or an `internal/toolchain` test with fake executables on
+  `PATH`, covering version parsing and minimum-version filtering.
 - Integration tests for `Prepare` and `RunPart`, one with `Parse` and one
-  without, asserting the answer and the timing marker. Skip them when the
-  toolchain is unavailable:
+  without, asserting the answer and the timing marker. Pass the detected
+  executable as the `command` argument and skip when the toolchain is
+  unavailable:
 
   ```go
   func requireTool(t *testing.T) {
@@ -356,13 +418,15 @@ language is asserted to be inside `.advent`.
 Integration tests must not depend on network access. Scaffold a temp project
 with `t.TempDir()` and write the solution file directly.
 
-### 3.9 Update the README
+### 3.10 Update the README
 
 - Add the language to the intro and the "Currently supports" list.
 - Add a solution file example showing `Part1`, `Part2`, and an optional
   `Parse`, using the language's real casing conventions.
 - Mention how answers are formatted if the language can return more than a
   string.
+- If the language has interchangeable runtimes, document how to set
+  `[<lang>] cmd` and what `advent init` picks.
 
 ## 4. Manual verification
 
@@ -386,6 +450,8 @@ Check that:
 
 - `init` works without the toolchain installed; only `run` and `new` builds
   need it.
+- `init` with several installed runtimes shows their versions and stores the
+  selection as `[<lang>] cmd` in `advent.toml`.
 - `new` prints `wrote` once and `kept` on the second run.
 - `--example` reads `inputs/<year>/<day>.example.txt`.
 - `--time` shows one parse line (only if `Parse` exists) and per-part times.
@@ -403,7 +469,7 @@ go test ./...
 ## 5. Checklist
 
 - [ ] `internal/paths/paths.go`: root field, helpers, `LanguageRoot`
-- [ ] `internal/lang/<lang>/<lang>.go`: adapter with `Name`, `Init`,
+- [ ] `internal/lang/<lang>/<lang>.go`: adapter with `Name`, `Tool`, `Init`,
       `Scaffold`, `Prepare`, `WatchTargets`, and `Prepared`
 - [ ] `internal/lang/registry/registry.go`: adapter registered
 - [ ] `internal/config/config.go`: normalization, known language, error text
@@ -411,6 +477,7 @@ go test ./...
 - [ ] `internal/runner/runner.go`: `isDayFile` case
 - [ ] `internal/watch/watch.go`: build directories skipped if needed
 - [ ] `internal/lang/<lang>/<lang>_test.go`: init, scaffold, integration tests
+- [ ] `internal/toolchain/toolchain_test.go`: discovery/version tests if needed
 - [ ] `internal/paths/paths_test.go`: support path assertion
-- [ ] `README.md`: language list and solution example
+- [ ] `README.md`: language list, solution example, and `cmd` docs
 - [ ] `gofmt -l .`, `go vet ./...`, `go test ./...` all clean

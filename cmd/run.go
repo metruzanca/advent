@@ -51,7 +51,7 @@ var runCmd = &cobra.Command{
 			return errors.New("--save cannot be used with --watch")
 		}
 		u := commandUI(cmd)
-		r := newRunner(root, u)
+		r := newRunner(root, cfg, u)
 		r.ShowTiming = runTime
 		if !runExample {
 			r.Expected = savedExpectations(cfg, target, langs)

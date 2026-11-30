@@ -8,20 +8,22 @@ import (
 )
 
 type Paths struct {
-	Root  string
-	Go    string
-	Gleam string
-	JS    string
-	Cs    string
+	Root   string
+	Go     string
+	Gleam  string
+	JS     string
+	Cs     string
+	Python string
 }
 
 func New(root string) Paths {
 	return Paths{
-		Root:  root,
-		Go:    filepath.Join(root, "go"),
-		Gleam: filepath.Join(root, "gleam"),
-		JS:    filepath.Join(root, "js"),
-		Cs:    filepath.Join(root, "cs"),
+		Root:   root,
+		Go:     filepath.Join(root, "go"),
+		Gleam:  filepath.Join(root, "gleam"),
+		JS:     filepath.Join(root, "js"),
+		Cs:     filepath.Join(root, "cs"),
+		Python: filepath.Join(root, "python"),
 	}
 }
 
@@ -228,6 +230,30 @@ func (p Paths) CsRunnerDll(tfm string) string {
 	return filepath.Join(p.CsRunnerDir(), "bin", "Debug", tfm, "advent_runner.dll")
 }
 
+func (p Paths) PyYearDir(year int) string {
+	return filepath.Join(p.Python, fmt.Sprintf("aoc%d", year))
+}
+
+func (p Paths) PyPackageInitFile(year int) string {
+	return filepath.Join(p.PyYearDir(year), "__init__.py")
+}
+
+func (p Paths) PyDayFile(year, day int) string {
+	return filepath.Join(p.PyYearDir(year), fmt.Sprintf("day%02d.py", day))
+}
+
+func (p Paths) PyModuleName(year, day int) string {
+	return fmt.Sprintf("aoc%d.day%02d", year, day)
+}
+
+func (p Paths) PySupportDir() string {
+	return filepath.Join(p.SupportDir(), "python")
+}
+
+func (p Paths) PyRunnerFile() string {
+	return filepath.Join(p.PySupportDir(), "runner.py")
+}
+
 func (p Paths) LanguageRoot(name string) string {
 	switch name {
 	case "go":
@@ -238,6 +264,8 @@ func (p Paths) LanguageRoot(name string) string {
 		return p.JS
 	case "cs":
 		return p.Cs
+	case "python":
+		return p.Python
 	default:
 		return ""
 	}

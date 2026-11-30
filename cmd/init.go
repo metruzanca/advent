@@ -10,11 +10,12 @@ import (
 	"github.com/metruzanca/advent/internal/config"
 	"github.com/metruzanca/advent/internal/lang/registry"
 	"github.com/metruzanca/advent/internal/paths"
+	"github.com/metruzanca/advent/internal/toolchain"
 	"github.com/metruzanca/advent/internal/ui"
 )
 
 var initCmd = &cobra.Command{
-	Use:   "init <go|gleam|js|cs>",
+	Use:   "init <go|gleam|js|cs|python>",
 	Short: "Initialize a language in this Advent of Code project",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -39,7 +40,17 @@ var initCmd = &cobra.Command{
 		}
 		u := commandUI(cmd)
 		adapter := registry.All()[name]
-		result, err := adapter.Init(cmd.Context(), root)
+		tool := adapter.Tool()
+		candidates := toolchain.Discover(cmd.Context(), tool)
+		choice, err := toolchain.Choose(
+			cmd.Context(), name, tool, candidates, cfg.Command(name),
+			cmd.InOrStdin(), u.Out, ui.IsTerminal(u.Out),
+		)
+		if err != nil {
+			return fmt.Errorf("select %s executable: %w", name, err)
+		}
+
+		result, err := adapter.Init(cmd.Context(), root, choice.Name)
 		p := paths.New(root)
 		for _, path := range result.Created {
 			if p.IsSupport(path) {
@@ -50,7 +61,15 @@ var initCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		if len(candidates) == 0 {
+			fmt.Fprintf(u.Err, "%s no %s executable found in PATH; using %s\n",
+				u.StyleErr(ui.Warning, "warning:"), name, u.StyleErr(ui.Language, choice.Name))
+		} else {
+			fmt.Fprintf(u.Out, "%s %s\n", u.StyleOut(ui.Dim, "using"), u.StyleOut(ui.Language, choice.Label()))
+		}
+
 		added := cfg.AddLanguage(name)
+		cfg.SetCommand(name, choice.Name)
 		if err := config.Save(root, cfg); err != nil {
 			return err
 		}

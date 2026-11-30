@@ -25,7 +25,7 @@ var (
 func init() {
 	rootCmd = &cobra.Command{
 		Use:           "advent",
-		Short:         "Generate and run Advent of Code solutions in Go, Gleam, JavaScript, and C#",
+		Short:         "Generate and run Advent of Code solutions in Go, Gleam, JavaScript, C#, and Python",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Version:       version.Display(),
@@ -69,7 +69,7 @@ func projectRoot() (string, error) {
 	}
 	root, ok := config.FindRoot(cwd)
 	if !ok {
-		return "", fmt.Errorf("advent.toml not found; run `advent init <go|gleam|js|cs>` first")
+		return "", fmt.Errorf("advent.toml not found; run `advent init <go|gleam|js|cs|python>` first")
 	}
 	return root, nil
 }
@@ -86,12 +86,16 @@ func loadProject() (string, config.Config, error) {
 	return root, cfg, nil
 }
 
-func newRunner(root string, u *ui.UI) *runner.Runner {
+func newRunner(root string, cfg config.Config, u *ui.UI) *runner.Runner {
 	var client *aoc.Client
 	if session := os.Getenv("AOC_SESSION"); session != "" {
 		client = aoc.New(session)
 	}
-	return runner.New(root, registry.All(), client, u)
+	commands := make(map[string]string, len(cfg.Languages))
+	for _, name := range cfg.Languages {
+		commands[name] = cfg.Command(name)
+	}
+	return runner.New(root, registry.All(), commands, client, u)
 }
 
 func resolveTarget(yearFlag, dayFlag int) (day.Target, error) {

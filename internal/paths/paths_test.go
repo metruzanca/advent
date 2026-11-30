@@ -23,6 +23,9 @@ func TestSupportPaths(t *testing.T) {
 	if !p.IsSupport(p.CsRunnerRuntimeFile()) {
 		t.Fatal("cs runtime should be support")
 	}
+	if !p.IsSupport(p.PyRunnerFile()) {
+		t.Fatal("python runtime should be support")
+	}
 	if p.IsSupport(p.GoSolutionFile(2024, 1)) {
 		t.Fatal("go solution should not be support")
 	}
@@ -41,6 +44,9 @@ func TestDayPaths(t *testing.T) {
 		t.Fatalf("got %s, want %s", got, want)
 	}
 	if got, want := p.GleamRunnerModule(2024, 1), "advent_runner_2024_01"; got != want {
+		t.Fatalf("got %s, want %s", got, want)
+	}
+	if got, want := p.PyModuleName(2024, 1), "aoc2024.day01"; got != want {
 		t.Fatalf("got %s, want %s", got, want)
 	}
 }

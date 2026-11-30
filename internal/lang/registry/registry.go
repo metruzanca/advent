@@ -6,6 +6,7 @@ import (
 	"github.com/metruzanca/advent/internal/lang/gleam"
 	"github.com/metruzanca/advent/internal/lang/golang"
 	"github.com/metruzanca/advent/internal/lang/javascript"
+	"github.com/metruzanca/advent/internal/lang/python"
 )
 
 func All() map[string]lang.Adapter {
@@ -14,6 +15,7 @@ func All() map[string]lang.Adapter {
 		gleam.New(),
 		javascript.New(),
 		csharp.New(),
+		python.New(),
 	}
 	out := make(map[string]lang.Adapter, len(adapters))
 	for _, adapter := range adapters {

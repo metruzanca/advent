@@ -26,6 +26,14 @@ func New() *Adapter { return &Adapter{} }
 
 func (a *Adapter) Name() string { return "gleam" }
 
+func (a *Adapter) Tool() lang.Tool {
+	return lang.Tool{
+		Default:     "gleam",
+		Candidates:  []string{"gleam"},
+		VersionArgs: []string{"--version"},
+	}
+}
+
 const userGleamToml = `name = "advent"
 version = "1.0.0"
 target = "erlang"
@@ -190,7 +198,7 @@ pub fn part2(input: String) -> Int {
 
 var parsePattern = regexp.MustCompile(`(?m)^\s*pub\s+fn\s+parse\s*\(`)
 
-func (a *Adapter) Init(ctx context.Context, root string) (lang.ScaffoldResult, error) {
+func (a *Adapter) Init(ctx context.Context, root, command string) (lang.ScaffoldResult, error) {
 	var result lang.ScaffoldResult
 	p := paths.New(root)
 	if err := checkOldLayout(p); err != nil {
@@ -289,8 +297,8 @@ func (c gleamConfig) stdlibConstraint() string {
 	return ">= 0.44.0 and < 2.0.0"
 }
 
-func (a *Adapter) Scaffold(ctx context.Context, root string, year, day int) (lang.ScaffoldResult, error) {
-	result, err := a.Init(ctx, root)
+func (a *Adapter) Scaffold(ctx context.Context, root string, year, day int, command string) (lang.ScaffoldResult, error) {
+	result, err := a.Init(ctx, root, command)
 	if err != nil {
 		return result, err
 	}
@@ -338,9 +346,10 @@ pub fn main() {
 	return fsutil.WriteIfChanged(p.GleamRunnerFile(year, day), []byte(source), 0o644)
 }
 
-func (a *Adapter) Prepare(ctx context.Context, root string, year, day int) (lang.Prepared, error) {
-	if _, err := exec.LookPath("gleam"); err != nil {
-		return nil, &lang.MissingToolchainError{Tool: "gleam", Hint: "install Gleam from https://gleam.run/getting-started/installing/"}
+func (a *Adapter) Prepare(ctx context.Context, root string, year, day int, command string) (lang.Prepared, error) {
+	gleamCmd := lang.CommandOrDefault(command, "gleam")
+	if _, err := exec.LookPath(gleamCmd); err != nil {
+		return nil, &lang.MissingToolchainError{Tool: gleamCmd, Hint: "install Gleam from https://gleam.run/getting-started/installing/"}
 	}
 	p := paths.New(root)
 	if err := checkOldLayout(p); err != nil {
@@ -352,7 +361,7 @@ func (a *Adapter) Prepare(ctx context.Context, root string, year, day int) (lang
 		}
 		return nil, err
 	}
-	if _, err := a.Init(ctx, root); err != nil {
+	if _, err := a.Init(ctx, root, gleamCmd); err != nil {
 		return nil, err
 	}
 	if _, err := a.ensureSupportToml(p); err != nil {
@@ -365,7 +374,7 @@ func (a *Adapter) Prepare(ctx context.Context, root string, year, day int) (lang
 		return nil, err
 	}
 
-	cmd := exec.CommandContext(ctx, "gleam", "build", "--no-print-progress")
+	cmd := exec.CommandContext(ctx, gleamCmd, "build", "--no-print-progress")
 	cmd.Dir = p.GleamSupportDir()
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -380,7 +389,7 @@ func (a *Adapter) Prepare(ctx context.Context, root string, year, day int) (lang
 		}
 		return nil, fmt.Errorf("gleam build failed for %d day %02d:\n%s", year, day, msg)
 	}
-	return &prepared{root: p.GleamSupportDir(), module: p.GleamRunnerModule(year, day)}, nil
+	return &prepared{root: p.GleamSupportDir(), module: p.GleamRunnerModule(year, day), command: gleamCmd}, nil
 }
 
 // syncUserDeps invalidates the hidden runner manifest when the user's Gleam
@@ -412,12 +421,13 @@ func syncUserDeps(p paths.Paths) error {
 }
 
 type prepared struct {
-	root   string
-	module string
+	root    string
+	module  string
+	command string
 }
 
 func (p *prepared) RunPart(ctx context.Context, part int, input []byte) (lang.RunResult, error) {
-	cmd := exec.CommandContext(ctx, "gleam", "run", "--no-print-progress", "-m", p.module)
+	cmd := exec.CommandContext(ctx, p.command, "run", "--no-print-progress", "-m", p.module)
 	cmd.Dir = p.root
 	cmd.Stdin = bytes.NewReader(input)
 	cmd.Env = append(os.Environ(), "ADVENT_PART="+strconv.Itoa(part), "ADVENT_TIME=1")

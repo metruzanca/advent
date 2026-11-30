@@ -73,10 +73,17 @@ func tomlString(value string) (string, error) {
 	return quoted, nil
 }
 
+type ToolConfig struct {
+	Cmd string `toml:"cmd,omitempty"`
+}
+
 type Config struct {
 	Version         int      `toml:"version"`
 	Languages       []string `toml:"languages"`
 	DefaultLanguage string   `toml:"default_language,omitempty"`
+	// Tools holds per-language executable choices, keyed by language and
+	// encoded as [<language>] tables.
+	Tools map[string]ToolConfig `toml:"-"`
 	// Results is keyed by year, language, then day.
 	Results map[string]map[string]map[string]DayResult `toml:"results,omitempty"`
 }
@@ -112,6 +119,11 @@ func Load(root string) (Config, error) {
 	if err := toml.Unmarshal(data, &cfg); err != nil {
 		return Config{}, fmt.Errorf("parse %s: %w", FileName, err)
 	}
+	tools, err := parseTools(data)
+	if err != nil {
+		return Config{}, fmt.Errorf("parse %s: %w", FileName, err)
+	}
+	cfg.Tools = tools
 	if cfg.Version == 0 {
 		cfg.Version = 1
 	}
@@ -127,17 +139,101 @@ func Load(root string) (Config, error) {
 	return cfg, nil
 }
 
+// parseTools reads the [<language>] tables, which map language names to an
+// executable choice. Unknown top-level tables (such as results) are ignored.
+func parseTools(data []byte) (map[string]ToolConfig, error) {
+	var raw map[string]any
+	if err := toml.Unmarshal(data, &raw); err != nil {
+		return nil, err
+	}
+	tools := make(map[string]ToolConfig)
+	for key, value := range raw {
+		name := NormalizeLanguage(key)
+		if !KnownLanguage(name) {
+			continue
+		}
+		table, ok := value.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("[%s] must be a table with a cmd key", key)
+		}
+		rawCmd, ok := table["cmd"]
+		if !ok {
+			continue
+		}
+		command, ok := rawCmd.(string)
+		if !ok || strings.TrimSpace(command) == "" {
+			return nil, fmt.Errorf("[%s] cmd must be a non-empty string", key)
+		}
+		if _, exists := tools[name]; exists {
+			return nil, fmt.Errorf("language %s is configured more than once; use a single [%s] table", name, name)
+		}
+		tools[name] = ToolConfig{Cmd: strings.TrimSpace(command)}
+	}
+	return tools, nil
+}
+
 func Save(root string, cfg Config) error {
 	if cfg.Version == 0 {
 		cfg.Version = 1
 	}
 	var buf bytes.Buffer
-	encoder := toml.NewEncoder(&buf)
-	encoder.EnableMarshalerInterface()
-	if err := encoder.Encode(cfg); err != nil {
-		return err
+	fmt.Fprintf(&buf, "version = %d\n", cfg.Version)
+	if len(cfg.Languages) > 0 {
+		encoded, err := toml.Marshal(map[string][]string{"languages": cfg.Languages})
+		if err != nil {
+			return err
+		}
+		buf.Write(encoded)
+	}
+	if cfg.DefaultLanguage != "" {
+		quoted, err := tomlString(cfg.DefaultLanguage)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(&buf, "default_language = %s\n", quoted)
+	}
+	if len(cfg.Tools) > 0 {
+		encoded, err := toml.Marshal(cfg.Tools)
+		if err != nil {
+			return err
+		}
+		buf.WriteString("\n")
+		buf.Write(encoded)
+	}
+	if len(cfg.Results) > 0 {
+		var results bytes.Buffer
+		encoder := toml.NewEncoder(&results)
+		encoder.EnableMarshalerInterface()
+		if err := encoder.Encode(struct {
+			Results map[string]map[string]map[string]DayResult `toml:"results"`
+		}{cfg.Results}); err != nil {
+			return err
+		}
+		buf.WriteString("\n")
+		buf.Write(results.Bytes())
 	}
 	return fsutil.WriteAtomic(filepath.Join(root, FileName), buf.Bytes(), 0o644)
+}
+
+// Command returns the configured executable for a language, or an empty
+// string when advent.toml has no [<language>] cmd.
+func (c Config) Command(name string) string {
+	return c.Tools[NormalizeLanguage(name)].Cmd
+}
+
+// SetCommand stores a language's executable choice. An empty command removes
+// the setting.
+func (c *Config) SetCommand(name, command string) {
+	name = NormalizeLanguage(name)
+	command = strings.TrimSpace(command)
+	if command == "" {
+		delete(c.Tools, name)
+		return
+	}
+	if c.Tools == nil {
+		c.Tools = make(map[string]ToolConfig)
+	}
+	c.Tools[name] = ToolConfig{Cmd: command}
 }
 
 // AddLanguage appends a language if it is not already present. The first
@@ -292,6 +388,8 @@ func NormalizeLanguage(name string) string {
 		return "js"
 	case "cs", "csharp", "c#", "dotnet":
 		return "cs"
+	case "python", "py":
+		return "python"
 	default:
 		return strings.ToLower(strings.TrimSpace(name))
 	}
@@ -299,7 +397,7 @@ func NormalizeLanguage(name string) string {
 
 func KnownLanguage(name string) bool {
 	switch NormalizeLanguage(name) {
-	case "go", "gleam", "js", "cs":
+	case "go", "gleam", "js", "cs", "python":
 		return true
 	default:
 		return false
@@ -308,7 +406,7 @@ func KnownLanguage(name string) bool {
 
 func ValidateLanguage(name string) error {
 	if !KnownLanguage(name) {
-		return fmt.Errorf("unsupported language %q (expected go, gleam, js, or cs)", name)
+		return fmt.Errorf("unsupported language %q (expected go, gleam, js, cs, or python)", name)
 	}
 	return nil
 }
@@ -316,7 +414,7 @@ func ValidateLanguage(name string) error {
 func ResolveLanguages(cfg Config, requested []string) ([]string, error) {
 	if len(requested) == 0 {
 		if len(cfg.Languages) == 0 {
-			return nil, errors.New("no languages initialized; run `advent init <go|gleam|js|cs>` first")
+			return nil, errors.New("no languages initialized; run `advent init <go|gleam|js|cs|python>` first")
 		}
 		defaultLanguage := NormalizeLanguage(cfg.DefaultLanguage)
 		if defaultLanguage == "" {

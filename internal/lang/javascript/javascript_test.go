@@ -15,7 +15,7 @@ import (
 func TestInitAndScaffold(t *testing.T) {
 	root := t.TempDir()
 	a := New()
-	if _, err := a.Init(context.Background(), root); err != nil {
+	if _, err := a.Init(context.Background(), root, ""); err != nil {
 		t.Fatal(err)
 	}
 	p := paths.New(root)
@@ -31,7 +31,7 @@ func TestInitAndScaffold(t *testing.T) {
 	if !strings.Contains(string(pkg), `"type": "module"`) {
 		t.Fatalf("unexpected package.json:\n%s", pkg)
 	}
-	if _, err := a.Scaffold(context.Background(), root, 2024, 1); err != nil {
+	if _, err := a.Scaffold(context.Background(), root, 2024, 1, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(p.JSDayFile(2024, 1)); err != nil {
@@ -49,7 +49,7 @@ func TestExistingPackageJSONIsMerged(t *testing.T) {
 	if err := os.WriteFile(p.JSPackageFile(), []byte(`{"name":"mine","type":"commonjs"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Init(context.Background(), root); err != nil {
+	if _, err := a.Init(context.Background(), root, ""); err != nil {
 		t.Fatal(err)
 	}
 	pkg, _ := os.ReadFile(p.JSPackageFile())
@@ -67,7 +67,7 @@ func TestOldLayoutDetected(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(p.JS, "advent_runtime.mjs"), []byte("// old\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := New().Init(context.Background(), root); !lang.IsOldLayout(err) {
+	if _, err := New().Init(context.Background(), root, ""); !lang.IsOldLayout(err) {
 		t.Fatalf("got %v, want old layout error", err)
 	}
 }
@@ -78,7 +78,7 @@ func TestRunIntegrationWithParse(t *testing.T) {
 	}
 	root := t.TempDir()
 	a := New()
-	if _, err := a.Scaffold(context.Background(), root, 2024, 1); err != nil {
+	if _, err := a.Scaffold(context.Background(), root, 2024, 1, ""); err != nil {
 		t.Fatal(err)
 	}
 	p := paths.New(root)
@@ -97,7 +97,7 @@ export function part2(values) {
 	if err := os.WriteFile(p.JSDayFile(2024, 1), []byte(daySource), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	prepared, err := a.Prepare(context.Background(), root, 2024, 1)
+	prepared, err := a.Prepare(context.Background(), root, 2024, 1, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestRunIntegrationWithoutParse(t *testing.T) {
 	}
 	root := t.TempDir()
 	a := New()
-	if _, err := a.Scaffold(context.Background(), root, 2024, 1); err != nil {
+	if _, err := a.Scaffold(context.Background(), root, 2024, 1, ""); err != nil {
 		t.Fatal(err)
 	}
 	p := paths.New(root)
@@ -133,7 +133,7 @@ export function part2(input) { return input.split("\n").length; }
 	if err := os.WriteFile(p.JSDayFile(2024, 1), []byte(daySource), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	prepared, err := a.Prepare(context.Background(), root, 2024, 1)
+	prepared, err := a.Prepare(context.Background(), root, 2024, 1, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestNodeModulesResolvedFromDayFile(t *testing.T) {
 	}
 	root := t.TempDir()
 	a := New()
-	if _, err := a.Scaffold(context.Background(), root, 2024, 1); err != nil {
+	if _, err := a.Scaffold(context.Background(), root, 2024, 1, ""); err != nil {
 		t.Fatal(err)
 	}
 	p := paths.New(root)
@@ -180,7 +180,7 @@ export function part2(input) { return Value; }
 	if err := os.WriteFile(p.JSDayFile(2024, 1), []byte(daySource), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	prepared, err := a.Prepare(context.Background(), root, 2024, 1)
+	prepared, err := a.Prepare(context.Background(), root, 2024, 1, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,5 +191,28 @@ export function part2(input) { return Value; }
 	}
 	if strings.TrimSpace(result.Stdout) != "42" {
 		t.Fatalf("got %q", result.Stdout)
+	}
+}
+
+func TestInvocation(t *testing.T) {
+	cases := []struct {
+		command  string
+		wantName string
+		wantArgs []string
+	}{
+		{"node", "node", []string{"runtime.mjs", "day.js", "1"}},
+		{"/usr/local/bin/node", "/usr/local/bin/node", []string{"runtime.mjs", "day.js", "1"}},
+		{"bun", "bun", []string{"run", "runtime.mjs", "day.js", "1"}},
+		{"bun.exe", "bun.exe", []string{"run", "runtime.mjs", "day.js", "1"}},
+		{"deno", "deno", []string{"run", "--allow-read", "--allow-env", "runtime.mjs", "day.js", "1"}},
+	}
+	for _, tc := range cases {
+		name, args := invocation(tc.command, "runtime.mjs", "day.js", 1)
+		if name != tc.wantName {
+			t.Fatalf("%s: got name %q, want %q", tc.command, name, tc.wantName)
+		}
+		if strings.Join(args, " ") != strings.Join(tc.wantArgs, " ") {
+			t.Fatalf("%s: got args %v, want %v", tc.command, args, tc.wantArgs)
+		}
 	}
 }

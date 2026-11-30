@@ -2,8 +2,31 @@ package lang
 
 import (
 	"context"
+	"strings"
 	"time"
 )
+
+// Tool describes the executables a language can run with. The command chosen
+// during `advent init` is stored in advent.toml as [<language>] cmd = "<name>".
+type Tool struct {
+	// Default is used when the project has no configured command.
+	Default string
+	// Candidates are executable names looked up on PATH, in preference order.
+	Candidates []string
+	// VersionArgs print the executable's version.
+	VersionArgs []string
+	// MinimumVersion hides detected executables older than this, for example
+	// "3.9" for Python. An empty value keeps every candidate.
+	MinimumVersion string
+}
+
+// CommandOrDefault returns command when it is set, otherwise fallback.
+func CommandOrDefault(command, fallback string) string {
+	if command = strings.TrimSpace(command); command != "" {
+		return command
+	}
+	return fallback
+}
 
 type ScaffoldResult struct {
 	Created []string
@@ -38,16 +61,19 @@ type Prepared interface {
 type Adapter interface {
 	Name() string
 
+	// Tool describes the executables this language can run with.
+	Tool() Tool
+
 	// Init creates the language project and generated runtime files.
-	Init(ctx context.Context, root string) (ScaffoldResult, error)
+	Init(ctx context.Context, root, command string) (ScaffoldResult, error)
 
 	// Scaffold creates the files for a specific day without touching existing
 	// user solution files.
-	Scaffold(ctx context.Context, root string, year, day int) (ScaffoldResult, error)
+	Scaffold(ctx context.Context, root string, year, day int, command string) (ScaffoldResult, error)
 
 	// Prepare builds whatever is needed to run a day. The returned Prepared
 	// value is closed by the caller.
-	Prepare(ctx context.Context, root string, year, day int) (Prepared, error)
+	Prepare(ctx context.Context, root string, year, day int, command string) (Prepared, error)
 
 	// WatchTargets returns files or directories whose changes should trigger a
 	// rerun of this language.

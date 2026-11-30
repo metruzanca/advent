@@ -15,7 +15,7 @@ import (
 func TestInitAndScaffold(t *testing.T) {
 	root := t.TempDir()
 	a := New()
-	if _, err := a.Init(context.Background(), root); err != nil {
+	if _, err := a.Init(context.Background(), root, ""); err != nil {
 		t.Fatal(err)
 	}
 	p := paths.New(root)
@@ -28,7 +28,7 @@ func TestInitAndScaffold(t *testing.T) {
 		t.Fatalf("visible runtime should not exist")
 	}
 
-	if _, err := a.Scaffold(context.Background(), root, 2024, 1); err != nil {
+	if _, err := a.Scaffold(context.Background(), root, 2024, 1, ""); err != nil {
 		t.Fatal(err)
 	}
 	solution, err := os.ReadFile(p.GoSolutionFile(2024, 1))
@@ -57,7 +57,7 @@ func TestInitAndScaffold(t *testing.T) {
 func TestParseDetection(t *testing.T) {
 	root := t.TempDir()
 	a := New()
-	if _, err := a.Scaffold(context.Background(), root, 2024, 1); err != nil {
+	if _, err := a.Scaffold(context.Background(), root, 2024, 1, ""); err != nil {
 		t.Fatal(err)
 	}
 	p := paths.New(root)
@@ -75,7 +75,7 @@ func Part2(input []string) int { return len(input) }
 	if err := os.WriteFile(p.GoSolutionFile(2024, 1), []byte(solution), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Scaffold(context.Background(), root, 2024, 1); err != nil {
+	if _, err := a.Scaffold(context.Background(), root, 2024, 1, ""); err != nil {
 		t.Fatal(err)
 	}
 	main, _ := os.ReadFile(p.GoMainFile(2024, 1))
@@ -92,7 +92,7 @@ func Part2(input []int) int { return len(input) }
 	if err := os.WriteFile(p.GoSolutionFile(2024, 1), []byte(solution), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Scaffold(context.Background(), root, 2024, 1); err != nil {
+	if _, err := a.Scaffold(context.Background(), root, 2024, 1, ""); err != nil {
 		t.Fatal(err)
 	}
 	main, _ = os.ReadFile(p.GoMainFile(2024, 1))
@@ -104,7 +104,7 @@ func Part2(input []int) int { return len(input) }
 func TestParseInTestFileIsIgnored(t *testing.T) {
 	root := t.TempDir()
 	a := New()
-	if _, err := a.Scaffold(context.Background(), root, 2024, 1); err != nil {
+	if _, err := a.Scaffold(context.Background(), root, 2024, 1, ""); err != nil {
 		t.Fatal(err)
 	}
 	p := paths.New(root)
@@ -112,7 +112,7 @@ func TestParseInTestFileIsIgnored(t *testing.T) {
 	if err := os.WriteFile(testFile, []byte("package day01\n\nfunc Parse(input string) []string { return nil }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Scaffold(context.Background(), root, 2024, 1); err != nil {
+	if _, err := a.Scaffold(context.Background(), root, 2024, 1, ""); err != nil {
 		t.Fatal(err)
 	}
 	main, _ := os.ReadFile(p.GoMainFile(2024, 1))
@@ -124,7 +124,7 @@ func TestParseInTestFileIsIgnored(t *testing.T) {
 func TestInvalidParseSignature(t *testing.T) {
 	root := t.TempDir()
 	a := New()
-	if _, err := a.Scaffold(context.Background(), root, 2024, 1); err != nil {
+	if _, err := a.Scaffold(context.Background(), root, 2024, 1, ""); err != nil {
 		t.Fatal(err)
 	}
 	p := paths.New(root)
@@ -137,7 +137,7 @@ func Part2(input []int) int { return len(input) }
 	if err := os.WriteFile(p.GoSolutionFile(2024, 1), []byte(solution), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Scaffold(context.Background(), root, 2024, 1); err == nil {
+	if _, err := a.Scaffold(context.Background(), root, 2024, 1, ""); err == nil {
 		t.Fatal("expected an invalid Parse signature to fail")
 	}
 }
@@ -148,7 +148,7 @@ func TestRunIntegration(t *testing.T) {
 	}
 	root := t.TempDir()
 	a := New()
-	if _, err := a.Scaffold(context.Background(), root, 2024, 1); err != nil {
+	if _, err := a.Scaffold(context.Background(), root, 2024, 1, ""); err != nil {
 		t.Fatal(err)
 	}
 	p := paths.New(root)
@@ -184,7 +184,7 @@ func Part2(values []int) int { return len(values) }
 	if err := os.WriteFile(p.GoSolutionFile(2024, 1), []byte(solution), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	prepared, err := a.Prepare(context.Background(), root, 2024, 1)
+	prepared, err := a.Prepare(context.Background(), root, 2024, 1, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,7 @@ func TestUserDependencyIsPickedUp(t *testing.T) {
 	}
 
 	a := New()
-	if _, err := a.Scaffold(context.Background(), root, 2024, 1); err != nil {
+	if _, err := a.Scaffold(context.Background(), root, 2024, 1, ""); err != nil {
 		t.Fatal(err)
 	}
 	p := paths.New(root)
@@ -250,7 +250,7 @@ func Part2(input string) int { return dep.Value }
 	if err := os.WriteFile(p.GoSolutionFile(2024, 1), []byte(solution), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	prepared, err := a.Prepare(context.Background(), root, 2024, 1)
+	prepared, err := a.Prepare(context.Background(), root, 2024, 1, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +274,7 @@ func TestModulePathFromExistingGoMod(t *testing.T) {
 	if err := os.WriteFile(p.GoModFile(), []byte("module example.com/custom\n\ngo 1.22\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Scaffold(context.Background(), root, 2024, 1); err != nil {
+	if _, err := a.Scaffold(context.Background(), root, 2024, 1, ""); err != nil {
 		t.Fatal(err)
 	}
 	main, _ := os.ReadFile(p.GoMainFile(2024, 1))
@@ -296,7 +296,7 @@ func TestOldLayoutDetected(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(p.Go, "internal", "aocrun", "aocrun.go"), []byte("package aocrun\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := New().Init(context.Background(), root); !lang.IsOldLayout(err) {
+	if _, err := New().Init(context.Background(), root, ""); !lang.IsOldLayout(err) {
 		t.Fatalf("got %v, want old layout error", err)
 	}
 }

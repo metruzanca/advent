@@ -30,6 +30,14 @@ func New() *Adapter { return &Adapter{} }
 
 func (a *Adapter) Name() string { return "go" }
 
+func (a *Adapter) Tool() lang.Tool {
+	return lang.Tool{
+		Default:     "go",
+		Candidates:  []string{"go"},
+		VersionArgs: []string{"version"},
+	}
+}
+
 const defaultGoMod = `module advent
 
 go 1.22
@@ -203,7 +211,7 @@ func Part2(input string) int {
 // func Part2(lines []string) int { ... }
 `
 
-func (a *Adapter) Init(ctx context.Context, root string) (lang.ScaffoldResult, error) {
+func (a *Adapter) Init(ctx context.Context, root, command string) (lang.ScaffoldResult, error) {
 	var result lang.ScaffoldResult
 	p := paths.New(root)
 	if _, err := os.Stat(filepath.Join(p.Go, "internal", "aocrun")); err == nil {
@@ -236,12 +244,12 @@ func (a *Adapter) Init(ctx context.Context, root string) (lang.ScaffoldResult, e
 	return result, nil
 }
 
-func (a *Adapter) Scaffold(ctx context.Context, root string, year, day int) (lang.ScaffoldResult, error) {
+func (a *Adapter) Scaffold(ctx context.Context, root string, year, day int, command string) (lang.ScaffoldResult, error) {
 	p := paths.New(root)
 	if err := checkSolutionPackage(p.GoSolutionFile(year, day)); err != nil {
 		return lang.ScaffoldResult{}, err
 	}
-	result, err := a.Init(ctx, root)
+	result, err := a.Init(ctx, root, command)
 	if err != nil {
 		return result, err
 	}
@@ -512,9 +520,10 @@ func detectParse(dayDir string) (parseMode, error) {
 	}
 }
 
-func (a *Adapter) Prepare(ctx context.Context, root string, year, day int) (lang.Prepared, error) {
-	if _, err := exec.LookPath("go"); err != nil {
-		return nil, &lang.MissingToolchainError{Tool: "go", Hint: "install Go from https://go.dev/dl/"}
+func (a *Adapter) Prepare(ctx context.Context, root string, year, day int, command string) (lang.Prepared, error) {
+	goCmd := lang.CommandOrDefault(command, "go")
+	if _, err := exec.LookPath(goCmd); err != nil {
+		return nil, &lang.MissingToolchainError{Tool: goCmd, Hint: "install Go from https://go.dev/dl/"}
 	}
 	p := paths.New(root)
 	if err := checkSolutionPackage(p.GoSolutionFile(year, day)); err != nil {
@@ -526,7 +535,7 @@ func (a *Adapter) Prepare(ctx context.Context, root string, year, day int) (lang
 		}
 		return nil, err
 	}
-	if _, err := a.Init(ctx, root); err != nil {
+	if _, err := a.Init(ctx, root, goCmd); err != nil {
 		return nil, err
 	}
 	if _, err := a.ensureRunnerModule(p); err != nil {
@@ -535,7 +544,7 @@ func (a *Adapter) Prepare(ctx context.Context, root string, year, day int) (lang
 	if _, err := a.ensureCommand(p, year, day); err != nil {
 		return nil, err
 	}
-	if err := goModTidy(ctx, p); err != nil {
+	if err := goModTidy(ctx, p, goCmd); err != nil {
 		return nil, err
 	}
 
@@ -547,7 +556,7 @@ func (a *Adapter) Prepare(ctx context.Context, root string, year, day int) (lang
 	if runtime.GOOS == "windows" {
 		binary += ".exe"
 	}
-	cmd := exec.CommandContext(ctx, "go", "build", "-o", binary, p.GoMainPackage(year, day))
+	cmd := exec.CommandContext(ctx, goCmd, "build", "-o", binary, p.GoMainPackage(year, day))
 	cmd.Dir = p.GoSupportDir()
 	cmd.Env = isolatedGoEnv()
 	var stdout, stderr bytes.Buffer
@@ -571,8 +580,8 @@ func isolatedGoEnv() []string {
 	return append(os.Environ(), "GOWORK=off")
 }
 
-func goModTidy(ctx context.Context, p paths.Paths) error {
-	cmd := exec.CommandContext(ctx, "go", "mod", "tidy")
+func goModTidy(ctx context.Context, p paths.Paths, goCmd string) error {
+	cmd := exec.CommandContext(ctx, goCmd, "mod", "tidy")
 	cmd.Dir = p.GoSupportDir()
 	cmd.Env = isolatedGoEnv()
 	var stdout, stderr bytes.Buffer

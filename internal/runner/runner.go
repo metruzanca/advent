@@ -23,6 +23,9 @@ type Runner struct {
 	Root     string
 	Paths    paths.Paths
 	Adapters map[string]lang.Adapter
+	// Commands holds the configured executable for each language, keyed by
+	// language name. Missing entries fall back to the adapter default.
+	Commands map[string]string
 	AOC      *aoc.Client
 	Out      io.Writer
 	Err      io.Writer
@@ -47,11 +50,12 @@ type Report struct {
 	Timings map[string]map[int]*lang.Timing
 }
 
-func New(root string, adapters map[string]lang.Adapter, aocClient *aoc.Client, u *ui.UI) *Runner {
+func New(root string, adapters map[string]lang.Adapter, commands map[string]string, aocClient *aoc.Client, u *ui.UI) *Runner {
 	r := &Runner{
 		Root:     root,
 		Paths:    paths.New(root),
 		Adapters: adapters,
+		Commands: commands,
 		AOC:      aocClient,
 		UI:       u,
 	}
@@ -96,7 +100,7 @@ func (r *Runner) Scaffold(ctx context.Context, target day.Target, langs []string
 			errs = append(errs, fmt.Errorf("unknown language %q", name))
 			continue
 		}
-		result, err := adapter.Scaffold(ctx, r.Root, target.Year, target.Day)
+		result, err := adapter.Scaffold(ctx, r.Root, target.Year, target.Day, r.Commands[name])
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s failed to scaffold", name))
 			fmt.Fprintf(r.Err, "%s %s: %s\n", r.styleErr(ui.Warning, "warning:"), r.styleErr(ui.Language, name), stripANSI(err.Error()))
@@ -220,7 +224,7 @@ func (r *Runner) Run(ctx context.Context, target day.Target, langs []string, exa
 				}
 			}
 		}
-		parts, timings, runErr := r.runLanguage(ctx, adapter, target, data, expected, expectedTiming)
+		parts, timings, runErr := r.runLanguage(ctx, adapter, r.Commands[name], target, data, expected, expectedTiming)
 		if len(parts) > 0 {
 			report.Results[name] = parts
 		}
@@ -234,8 +238,8 @@ func (r *Runner) Run(ctx context.Context, target day.Target, langs []string, exa
 	return report, errors.Join(errs...)
 }
 
-func (r *Runner) runLanguage(ctx context.Context, adapter lang.Adapter, target day.Target, input []byte, expected map[int]string, expectedTiming *TimingExpectation) (parts map[int]string, timings map[int]*lang.Timing, err error) {
-	prepared, err := adapter.Prepare(ctx, r.Root, target.Year, target.Day)
+func (r *Runner) runLanguage(ctx context.Context, adapter lang.Adapter, command string, target day.Target, input []byte, expected map[int]string, expectedTiming *TimingExpectation) (parts map[int]string, timings map[int]*lang.Timing, err error) {
+	prepared, err := adapter.Prepare(ctx, r.Root, target.Year, target.Day, command)
 	if err != nil {
 		fmt.Fprintf(r.Out, "%s %s\n", r.styleOut(ui.Language, fmt.Sprintf("%-6s", adapter.Name())), r.styleOut(ui.Error, "error"))
 		r.printIndented(err.Error())
@@ -377,6 +381,8 @@ func (r *Runner) isDayFile(name string, target day.Target, path string) bool {
 		return path == p.JSDayFile(target.Year, target.Day)
 	case "cs":
 		return path == p.CsDayFile(target.Year, target.Day)
+	case "python":
+		return path == p.PyDayFile(target.Year, target.Day)
 	default:
 		return false
 	}

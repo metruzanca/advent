@@ -147,7 +147,7 @@ func addRecursive(watcher *fsnotify.Watcher, root string) error {
 			return nil
 		}
 		switch entry.Name() {
-		case ".git", "bin", "build", "node_modules", "obj", "target":
+		case ".git", ".venv", "__pycache__", "bin", "build", "node_modules", "obj", "target", "venv":
 			if path != root {
 				return filepath.SkipDir
 			}

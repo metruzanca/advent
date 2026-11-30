@@ -14,7 +14,7 @@ import (
 func TestInitAndScaffold(t *testing.T) {
 	root := t.TempDir()
 	a := New()
-	if _, err := a.Init(context.Background(), root); err != nil {
+	if _, err := a.Init(context.Background(), root, ""); err != nil {
 		t.Fatal(err)
 	}
 	p := paths.New(root)
@@ -26,7 +26,7 @@ func TestInitAndScaffold(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(p.Cs, "runner.csproj")); !os.IsNotExist(err) {
 		t.Fatal("visible runner project should not exist")
 	}
-	if _, err := a.Scaffold(context.Background(), root, 2024, 1); err != nil {
+	if _, err := a.Scaffold(context.Background(), root, 2024, 1, ""); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range []string{p.CsDayFile(2024, 1), p.CsRunnerProgramFile()} {
@@ -71,7 +71,7 @@ func TestTargetFrameworkIsPreserved(t *testing.T) {
 	if err := os.WriteFile(p.CsProjectFile(), []byte(project), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := New().Init(context.Background(), root); err != nil {
+	if _, err := New().Init(context.Background(), root, ""); err != nil {
 		t.Fatal(err)
 	}
 	runner, err := os.ReadFile(p.CsRunnerProjectFile())
@@ -96,7 +96,7 @@ func TestExistingProjectIsReused(t *testing.T) {
 	if err := os.WriteFile(custom, []byte(`<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := New().Init(context.Background(), root); err != nil {
+	if _, err := New().Init(context.Background(), root, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(p.CsProjectFile()); !os.IsNotExist(err) {
@@ -121,7 +121,7 @@ func TestConsoleProjectIsRejected(t *testing.T) {
 	if err := os.WriteFile(p.CsProjectFile(), []byte(project), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err := New().Init(context.Background(), root)
+	_, err := New().Init(context.Background(), root, "")
 	if err == nil || !strings.Contains(err.Error(), "class library") {
 		t.Fatalf("got %v, want class library error", err)
 	}
@@ -139,7 +139,7 @@ func TestMultipleProjectsAreRejected(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	_, err := New().Init(context.Background(), root)
+	_, err := New().Init(context.Background(), root, "")
 	if err == nil || !strings.Contains(err.Error(), "more than one C# project") {
 		t.Fatalf("got %v, want multiple project error", err)
 	}
@@ -149,7 +149,7 @@ func TestRunIntegrationWithParse(t *testing.T) {
 	requireDotnet(t)
 	root := t.TempDir()
 	a := New()
-	if _, err := a.Scaffold(context.Background(), root, 2024, 1); err != nil {
+	if _, err := a.Scaffold(context.Background(), root, 2024, 1, ""); err != nil {
 		t.Fatal(err)
 	}
 	p := paths.New(root)
@@ -167,7 +167,7 @@ public static class Day01
 	if err := os.WriteFile(p.CsDayFile(2024, 1), []byte(daySource), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	prepared, err := a.Prepare(context.Background(), root, 2024, 1)
+	prepared, err := a.Prepare(context.Background(), root, 2024, 1, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestRunIntegrationWithoutParse(t *testing.T) {
 	requireDotnet(t)
 	root := t.TempDir()
 	a := New()
-	if _, err := a.Scaffold(context.Background(), root, 2024, 1); err != nil {
+	if _, err := a.Scaffold(context.Background(), root, 2024, 1, ""); err != nil {
 		t.Fatal(err)
 	}
 	p := paths.New(root)
@@ -206,7 +206,7 @@ public static class Day01
 	if err := os.WriteFile(p.CsDayFile(2024, 1), []byte(daySource), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	prepared, err := a.Prepare(context.Background(), root, 2024, 1)
+	prepared, err := a.Prepare(context.Background(), root, 2024, 1, "")
 	if err != nil {
 		t.Fatal(err)
 	}

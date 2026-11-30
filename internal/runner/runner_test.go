@@ -131,19 +131,27 @@ type fakeAdapter struct {
 	timings   map[int]*lang.Timing
 	durations map[int]time.Duration
 	failPart  int
+	// command records the executable handed to the last Prepare or Scaffold.
+	command string
 }
 
 func (f *fakeAdapter) Name() string { return f.name }
 
-func (f *fakeAdapter) Init(context.Context, string) (lang.ScaffoldResult, error) {
+func (f *fakeAdapter) Tool() lang.Tool {
+	return lang.Tool{Default: f.name, Candidates: []string{f.name}}
+}
+
+func (f *fakeAdapter) Init(context.Context, string, string) (lang.ScaffoldResult, error) {
 	return lang.ScaffoldResult{}, nil
 }
 
-func (f *fakeAdapter) Scaffold(context.Context, string, int, int) (lang.ScaffoldResult, error) {
+func (f *fakeAdapter) Scaffold(_ context.Context, _ string, _, _ int, command string) (lang.ScaffoldResult, error) {
+	f.command = command
 	return lang.ScaffoldResult{}, nil
 }
 
-func (f *fakeAdapter) Prepare(context.Context, string, int, int) (lang.Prepared, error) {
+func (f *fakeAdapter) Prepare(_ context.Context, _ string, _, _ int, command string) (lang.Prepared, error) {
+	f.command = command
 	return &fakePrepared{
 		outputs:   f.outputs,
 		timings:   f.timings,
@@ -197,6 +205,52 @@ func TestRunReport(t *testing.T) {
 	}
 	if report.Results["go"][1] != "11" || report.Results["go"][2] != "22" {
 		t.Fatalf("unexpected report: %+v", report)
+	}
+}
+
+func TestRunPassesConfiguredCommand(t *testing.T) {
+	root := t.TempDir()
+	p := paths.New(root)
+	if err := os.MkdirAll(filepath.Dir(p.InputFile(2024, 1)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p.InputFile(2024, 1), []byte("input\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	adapter := &fakeAdapter{name: "js", outputs: map[int]string{1: "11", 2: "22"}}
+	r := &Runner{
+		Root:     root,
+		Paths:    p,
+		Adapters: map[string]lang.Adapter{"js": adapter},
+		Commands: map[string]string{"js": "bun"},
+		Out:      io.Discard,
+		Err:      io.Discard,
+	}
+	if _, err := r.Run(context.Background(), day.Target{Year: 2024, Day: 1}, []string{"js"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if adapter.command != "bun" {
+		t.Fatalf("got command %q, want bun", adapter.command)
+	}
+}
+
+func TestScaffoldPassesConfiguredCommand(t *testing.T) {
+	root := t.TempDir()
+	p := paths.New(root)
+	adapter := &fakeAdapter{name: "python"}
+	r := &Runner{
+		Root:     root,
+		Paths:    p,
+		Adapters: map[string]lang.Adapter{"python": adapter},
+		Commands: map[string]string{"python": "python3.14"},
+		Out:      io.Discard,
+		Err:      io.Discard,
+	}
+	if err := r.Scaffold(context.Background(), day.Target{Year: 2024, Day: 1}, []string{"python"}); err != nil {
+		t.Fatal(err)
+	}
+	if adapter.command != "python3.14" {
+		t.Fatalf("got command %q, want python3.14", adapter.command)
 	}
 }
 

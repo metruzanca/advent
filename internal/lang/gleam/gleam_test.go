@@ -15,7 +15,7 @@ import (
 func TestInitAndScaffold(t *testing.T) {
 	root := t.TempDir()
 	a := New()
-	if _, err := a.Init(context.Background(), root); err != nil {
+	if _, err := a.Init(context.Background(), root, ""); err != nil {
 		t.Fatal(err)
 	}
 	p := paths.New(root)
@@ -28,7 +28,7 @@ func TestInitAndScaffold(t *testing.T) {
 		t.Fatal("visible runtime should not exist")
 	}
 
-	result, err := a.Scaffold(context.Background(), root, 2024, 1)
+	result, err := a.Scaffold(context.Background(), root, 2024, 1, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestInitAndScaffold(t *testing.T) {
 func TestParseDetection(t *testing.T) {
 	root := t.TempDir()
 	a := New()
-	if _, err := a.Scaffold(context.Background(), root, 2024, 1); err != nil {
+	if _, err := a.Scaffold(context.Background(), root, 2024, 1, ""); err != nil {
 		t.Fatal(err)
 	}
 	p := paths.New(root)
@@ -71,7 +71,7 @@ pub fn part2(input: List(Int)) -> Int { todo }
 	if err := os.WriteFile(p.GleamDayFile(2024, 1), []byte(daySource), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Scaffold(context.Background(), root, 2024, 1); err != nil {
+	if _, err := a.Scaffold(context.Background(), root, 2024, 1, ""); err != nil {
 		t.Fatal(err)
 	}
 	runner, _ := os.ReadFile(p.GleamRunnerFile(2024, 1))
@@ -89,7 +89,7 @@ func TestOldLayoutDetected(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(p.GleamSrcDir(), "advent_runtime.gleam"), []byte("pub fn run() { Nil }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := New().Init(context.Background(), root); !lang.IsOldLayout(err) {
+	if _, err := New().Init(context.Background(), root, ""); !lang.IsOldLayout(err) {
 		t.Fatalf("got %v, want old layout error", err)
 	}
 }
@@ -103,7 +103,7 @@ func TestRunIntegration(t *testing.T) {
 	}
 	root := t.TempDir()
 	a := New()
-	if _, err := a.Scaffold(context.Background(), root, 2024, 1); err != nil {
+	if _, err := a.Scaffold(context.Background(), root, 2024, 1, ""); err != nil {
 		t.Fatal(err)
 	}
 	p := paths.New(root)
@@ -132,7 +132,7 @@ pub fn part2(values: List(Int)) -> Int {
 	if err := os.WriteFile(p.GleamDayFile(2024, 1), []byte(daySource), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	prepared, err := a.Prepare(context.Background(), root, 2024, 1)
+	prepared, err := a.Prepare(context.Background(), root, 2024, 1, "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -32,7 +32,7 @@ var newCmd = &cobra.Command{
 			return err
 		}
 		u := commandUI(cmd)
-		r := newRunner(root, u)
+		r := newRunner(root, cfg, u)
 		if err := r.Scaffold(cmd.Context(), target, langs); err != nil {
 			return fmt.Errorf("scaffold %s: %w", target, err)
 		}

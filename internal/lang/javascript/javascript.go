@@ -23,6 +23,14 @@ func New() *Adapter { return &Adapter{} }
 
 func (a *Adapter) Name() string { return "js" }
 
+func (a *Adapter) Tool() lang.Tool {
+	return lang.Tool{
+		Default:     "node",
+		Candidates:  []string{"node", "bun", "deno"},
+		VersionArgs: []string{"--version"},
+	}
+}
+
 const runtimeSource = `import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -86,7 +94,7 @@ export function part2(input) {
 // }
 `
 
-func (a *Adapter) Init(ctx context.Context, root string) (lang.ScaffoldResult, error) {
+func (a *Adapter) Init(ctx context.Context, root, command string) (lang.ScaffoldResult, error) {
 	var result lang.ScaffoldResult
 	p := paths.New(root)
 	if _, err := os.Stat(filepath.Join(p.JS, "advent_runtime.mjs")); err == nil {
@@ -152,8 +160,8 @@ func ensurePackageJSON(path string) (bool, error) {
 	return changed, nil
 }
 
-func (a *Adapter) Scaffold(ctx context.Context, root string, year, day int) (lang.ScaffoldResult, error) {
-	result, err := a.Init(ctx, root)
+func (a *Adapter) Scaffold(ctx context.Context, root string, year, day int, command string) (lang.ScaffoldResult, error) {
+	result, err := a.Init(ctx, root, command)
 	if err != nil {
 		return result, err
 	}
@@ -166,9 +174,10 @@ func (a *Adapter) Scaffold(ctx context.Context, root string, year, day int) (lan
 	return result, nil
 }
 
-func (a *Adapter) Prepare(ctx context.Context, root string, year, day int) (lang.Prepared, error) {
-	if _, err := exec.LookPath("node"); err != nil {
-		return nil, &lang.MissingToolchainError{Tool: "node", Hint: "install Node.js from https://nodejs.org/"}
+func (a *Adapter) Prepare(ctx context.Context, root string, year, day int, command string) (lang.Prepared, error) {
+	jsCmd := lang.CommandOrDefault(command, "node")
+	if _, err := exec.LookPath(jsCmd); err != nil {
+		return nil, &lang.MissingToolchainError{Tool: jsCmd, Hint: "install Node.js from https://nodejs.org/, Bun from https://bun.sh/, or Deno from https://deno.com/"}
 	}
 	p := paths.New(root)
 	if _, err := os.Stat(p.JSDayFile(year, day)); err != nil {
@@ -177,11 +186,12 @@ func (a *Adapter) Prepare(ctx context.Context, root string, year, day int) (lang
 		}
 		return nil, err
 	}
-	if _, err := a.Init(ctx, root); err != nil {
+	if _, err := a.Init(ctx, root, jsCmd); err != nil {
 		return nil, err
 	}
 	return &prepared{
 		root:    p.Root,
+		command: jsCmd,
 		runtime: p.JSRuntimeFile(),
 		dayFile: p.JSDayFile(year, day),
 	}, nil
@@ -189,12 +199,28 @@ func (a *Adapter) Prepare(ctx context.Context, root string, year, day int) (lang
 
 type prepared struct {
 	root    string
+	command string
 	runtime string
 	dayFile string
 }
 
+// invocation maps the configured runtime to its CLI. Bun and Deno need
+// different arguments than node; anything else is passed the script directly.
+func invocation(command, runtime, dayFile string, part int) (string, []string) {
+	base := strings.ToLower(strings.TrimSuffix(filepath.Base(command), ".exe"))
+	switch base {
+	case "deno":
+		return command, []string{"run", "--allow-read", "--allow-env", runtime, dayFile, strconv.Itoa(part)}
+	case "bun":
+		return command, []string{"run", runtime, dayFile, strconv.Itoa(part)}
+	default:
+		return command, []string{runtime, dayFile, strconv.Itoa(part)}
+	}
+}
+
 func (p *prepared) RunPart(ctx context.Context, part int, input []byte) (lang.RunResult, error) {
-	cmd := exec.CommandContext(ctx, "node", p.runtime, p.dayFile, strconv.Itoa(part))
+	name, args := invocation(p.command, p.runtime, p.dayFile, part)
+	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = p.root
 	cmd.Stdin = bytes.NewReader(input)
 	cmd.Env = append(os.Environ(), "ADVENT_PART="+strconv.Itoa(part), "ADVENT_TIME=1")

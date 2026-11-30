@@ -1,9 +1,9 @@
 # advent
 
-A language agnostic Advent of Code runner and generator for Go, Gleam, JavaScript, and C#. Inspired by [gladvent](https://github.com/TanklesXL/gladvent).
+A language agnostic Advent of Code runner and generator for Go, Gleam, JavaScript, C#, and Python. Inspired by [gladvent](https://github.com/TanklesXL/gladvent).
 
 ## Features
-- Currently supports: Go, Gleam, JavaScript, C#
+- Currently supports: Go, Gleam, JavaScript, C#, Python
 - All standard language tooling e.g. lsp and packages works as normal
 - Handles project scaffolding so you can get started as soon as new day drops
 - Shared input files and automatic fetching from AoC if `AOC_COOKIE` env var is set
@@ -79,6 +79,46 @@ public static class Day01
 ```
 
 C# answers can be any type. `int`, `long`, and `string` are printed directly, other values with their invariant-culture `ToString()`.
+
+Python:
+
+```python
+# Optional
+# def parse(input: str) -> T: ...
+
+def part1(input: str) -> int:
+    raise NotImplementedError("not implemented")
+
+def part2(input: str) -> int:
+    raise NotImplementedError("not implemented")
+```
+
+Python files live in `python/aoc<year>/day<dd>.py` and are imported as `aoc<year>.day<dd>`. Install dependencies with the interpreter you selected, or into a virtualenv under `python/`.
+
+## Language commands
+
+`advent init` detects the installed executables for the language, shows the version of each, and asks which one to use:
+
+```
+Which JavaScript executable?
+  1. node (v26.7.0)
+  2. bun (1.4.5)
+  3. deno (deno 2.9.8)
+```
+
+The choice is stored in `advent.toml`, so you can switch later by editing the file or re-running `advent init js`:
+
+```toml
+[js]
+cmd = 'bun'
+
+[python]
+cmd = 'python3'
+```
+
+Without a `cmd` advent uses the language default (`go`, `gleam`, `node`, `dotnet`, `python3`). Node, Bun, and Deno are all supported for JavaScript; Bun and Deno are invoked with the flags they need. For Python, discovery only offers 3.9 and newer.
+
+When not running in a terminal (CI, scripts), `advent init` keeps an existing command or picks the first detected one instead of prompting.
 
 ## Adding a language
 
