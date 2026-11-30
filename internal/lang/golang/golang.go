@@ -189,12 +189,10 @@ func fail(format string, args ...any) {
 
 const solutionTemplate = `package %s
 
-// Part1 returns the answer for part 1.
 func Part1(input string) int {
 	panic("part 1 not implemented")
 }
 
-// Part2 returns the answer for part 2.
 func Part2(input string) int {
 	panic("part 2 not implemented")
 }
