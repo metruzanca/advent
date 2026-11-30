@@ -2,9 +2,35 @@ package ui
 
 import (
 	"bytes"
+	"os"
 	"strings"
 	"testing"
 )
+
+func TestIsTerminal(t *testing.T) {
+	if IsTerminal(&bytes.Buffer{}) {
+		t.Fatal("buffer should not be a terminal")
+	}
+	if IsTerminalReader(&bytes.Buffer{}) {
+		t.Fatal("buffer should not be a terminal reader")
+	}
+	out, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	if IsTerminal(out) {
+		t.Fatal("/dev/null should not be a terminal")
+	}
+	in, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	if IsTerminalReader(in) {
+		t.Fatal("/dev/null should not be a terminal reader")
+	}
+}
 
 func TestParseMode(t *testing.T) {
 	for _, tt := range []struct {

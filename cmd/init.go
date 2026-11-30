@@ -42,9 +42,10 @@ var initCmd = &cobra.Command{
 		adapter := registry.All()[name]
 		tool := adapter.Tool()
 		candidates := toolchain.Discover(cmd.Context(), tool)
+		interactive := ui.IsTerminal(u.Out) && ui.IsTerminalReader(cmd.InOrStdin())
 		choice, err := toolchain.Choose(
 			cmd.Context(), name, tool, candidates, cfg.Command(name),
-			cmd.InOrStdin(), u.Out, ui.IsTerminal(u.Out),
+			cmd.InOrStdin(), u.Out, interactive,
 		)
 		if err != nil {
 			return fmt.Errorf("select %s executable: %w", name, err)
