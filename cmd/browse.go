@@ -68,7 +68,7 @@ averages. Categories come from u/Boojum's "524 Stars" guide.`,
   advent browse --sort comments --limit 20 --reverse
   advent browse show 2019/14
   advent browse similar 2021/15
-  advent browse similar --solved --unsolved
+  advent browse similar --solved
   advent browse new --category grids --random
   advent browse categories
   advent browse years`,
@@ -490,7 +490,14 @@ func runBrowseList(cmd *cobra.Command) error {
 // customized reports whether any filter flag was set explicitly.
 func (f *filterFlags) customized(cmd *cobra.Command) bool {
 	custom := false
-	cmd.Flags().Visit(func(*pflag.Flag) { custom = true })
+	cmd.Flags().Visit(func(flag *pflag.Flag) {
+		// --color is inherited from the root command and says nothing about
+		// which puzzles the user wants.
+		if flag.Name == "color" {
+			return
+		}
+		custom = true
+	})
 	return custom
 }
 
