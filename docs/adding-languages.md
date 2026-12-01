@@ -19,7 +19,7 @@ Every adapter communicates with the shared runner through this contract:
 
 | Channel | Contract |
 |---|---|
-| stdin | The whole puzzle input (or example input). Read it to EOF. |
+| stdin | The whole puzzle input (or example input), with trailing newlines removed. Read it to EOF. |
 | `ADVENT_PART` | `1` or `2`. Reject anything else with a clear error. |
 | `ADVENT_TIME` | `1` when timings should be reported. |
 | stderr | Errors. Optionally one `ADVENT_TIMING` line (see below). |

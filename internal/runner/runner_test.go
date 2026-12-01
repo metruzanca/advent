@@ -131,6 +131,8 @@ type fakeAdapter struct {
 	timings   map[int]*lang.Timing
 	durations map[int]time.Duration
 	failPart  int
+	// received records the input passed to each part.
+	received map[int][]byte
 	// command records the executable handed to the last Prepare or Scaffold.
 	command string
 }
@@ -157,6 +159,7 @@ func (f *fakeAdapter) Prepare(_ context.Context, _ string, _, _ int, command str
 		timings:   f.timings,
 		durations: f.durations,
 		failPart:  f.failPart,
+		received:  f.received,
 	}, nil
 }
 
@@ -167,9 +170,13 @@ type fakePrepared struct {
 	timings   map[int]*lang.Timing
 	durations map[int]time.Duration
 	failPart  int
+	received  map[int][]byte
 }
 
-func (p *fakePrepared) RunPart(_ context.Context, part int, _ []byte) (lang.RunResult, error) {
+func (p *fakePrepared) RunPart(_ context.Context, part int, input []byte) (lang.RunResult, error) {
+	if p.received != nil {
+		p.received[part] = append([]byte(nil), input...)
+	}
 	if part == p.failPart {
 		return lang.RunResult{}, errors.New("boom")
 	}
@@ -241,6 +248,49 @@ func TestRunUsesLastStdoutLineAsAnswer(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "part 1: 11") {
 		t.Fatalf("missing answer:\n%s", out.String())
+	}
+}
+
+func TestRunDropsTrailingEmptyInputLine(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{"single trailing newline", "a\nb\n", "a\nb"},
+		{"blank final line", "a\nb\n\n", "a\nb"},
+		{"crlf", "a\r\nb\r\n", "a\r\nb"},
+		{"no trailing newline", "a\nb", "a\nb"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			p := paths.New(root)
+			if err := os.MkdirAll(filepath.Dir(p.InputFile(2024, 1)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p.InputFile(2024, 1), []byte(tc.input), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			received := make(map[int][]byte)
+			adapter := &fakeAdapter{
+				name:     "go",
+				outputs:  map[int]string{1: "11", 2: "22"},
+				received: received,
+			}
+			r := &Runner{
+				Root:     root,
+				Paths:    p,
+				Adapters: map[string]lang.Adapter{"go": adapter},
+				Out:      io.Discard,
+				Err:      io.Discard,
+			}
+			if _, err := r.Run(context.Background(), day.Target{Year: 2024, Day: 1}, []string{"go"}, false); err != nil {
+				t.Fatal(err)
+			}
+			if got := string(received[1]); got != tc.want {
+				t.Fatalf("input = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 

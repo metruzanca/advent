@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -192,6 +193,7 @@ func (r *Runner) Run(ctx context.Context, target day.Target, langs []string, exa
 		}
 		return report, fmt.Errorf("read %s: %w", r.rel(inputPath), err)
 	}
+	data = trimTrailingNewlines(data)
 	if len(data) == 0 {
 		if example {
 			return report, fmt.Errorf("example input is empty: %s", r.rel(inputPath))
@@ -362,6 +364,12 @@ func answerLine(stdout string) string {
 	}
 	lines := strings.Split(trimmed, "\n")
 	return strings.TrimSpace(lines[len(lines)-1])
+}
+
+// trimTrailingNewlines drops the empty final line so solutions that split the
+// input do not see a trailing empty element.
+func trimTrailingNewlines(input []byte) []byte {
+	return bytes.TrimRight(input, "\r\n")
 }
 
 func (r *Runner) printIndented(message string) {
