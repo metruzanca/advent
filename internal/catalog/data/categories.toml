@@ -1,0 +1,162 @@
+# Category metadata for the embedded Advent of Code puzzle catalog.
+#
+# Codes match the flag columns in puzzles.csv. Slugs, names, and aliases are
+# all accepted by `advent browse --category`.
+#
+# Rubrics are adapted from u/Boojum's "524 Stars: A Categorization and
+# Mega-Guide" (r/adventofcode, 2026). See data/README.md for provenance.
+
+[[category]]
+code = "Warm"
+name = "Warmups"
+slug = "warmups"
+aliases = ["warmup", "intro", "beginner"]
+rubric = '''This category is for relatively simple, straightforward warmup problems from the first few days of the season. Generally, these just involve some minor input parsing and basic arithmetic to get an answer.'''
+
+[[category]]
+code = "Gram"
+name = "Grammar"
+slug = "grammar"
+aliases = ["parsing", "regex", "regexp"]
+rubric = '''This category includes topics like parsing, regular expressions, pattern matching, symbolic manipulation, and term rewriting.'''
+
+[[category]]
+code = "Str"
+name = "Strings"
+slug = "strings"
+aliases = ["string"]
+rubric = '''This category covers topics such as general string processing or scanning, hashes, and data compression. Since the grammar category already implies string handling, those problems are excluded from this group unless they also touch on one of the other topics just mentioned. Nor does simple string processing just to extract data from the problem inputs count towards this category.'''
+
+[[category]]
+code = "Math"
+name = "Math"
+slug = "math"
+aliases = ["maths", "arithmetic", "number-theory"]
+rubric = '''This category deals with topics like number theory, modular arithmetic, cryptography, combinatorics, and signal processing. Problems that can be solved using trivial wrapping or cycling counters instead of the modulus operator do not count for this. Nor does digit extraction (e.g., getting the hundreds digit of a number) rise to this.'''
+
+[[category]]
+code = "Sptl"
+name = "Spatial"
+slug = "spatial"
+aliases = ["geometry", "geom", "coordinates"]
+rubric = '''This category includes things like point registration, coordinate transforms, computational geometry, spatial data structures, coordinate compression, and area or volume computations. Note that simple changes to coordinates such as from velocity or acceleration alone do not count towards this category.'''
+
+[[category]]
+code = "Img"
+name = "Image Processing"
+slug = "image"
+aliases = ["images", "image-processing"]
+rubric = '''This category covers general image processing topics, including convolutions and other sliding window operations (especially searching), and distance transforms. Note that simple image segmentation counts towards the breadth-first search category rather than this one.'''
+
+[[category]]
+code = "Cell"
+name = "Cellular Automata"
+slug = "cellular"
+aliases = ["automata", "ca", "cellular-automata"]
+rubric = '''This category is for problems with various forms of cellular automata. As a rule, these tend to involve iterated passes over a grid.'''
+
+[[category]]
+code = "Grid"
+name = "Grids"
+slug = "grids"
+aliases = ["grid"]
+rubric = '''This category covers problems with grids as inputs, and topics such as walks on grids, square grids, hex grids, multi-dimensional grids, and strided array access. Since the image processing and cellular automata categories already imply grids, those problems are excluded from this group unless they also touch on one of the other topics just mentioned.'''
+
+[[category]]
+code = "Grph"
+name = "Graphs"
+slug = "graphs"
+aliases = ["graph"]
+rubric = '''This category is for topics including undirected and directed graphs, trees, graph traversal, and topological sorting. Note that while grids are technically a very specific type of graph, they do not count for this category.'''
+
+[[category]]
+code = "Path"
+name = "Pathfinding"
+slug = "pathfinding"
+aliases = ["path", "shortest-path"]
+rubric = '''Problems in this category involve simple pathfinding to find the shortest path through a static grid or undirected graph with unconditional edges. See the breadth-first search category for problems where the search space is dynamic or unbounded, or where the edges are conditional.'''
+
+[[category]]
+code = "BFS"
+name = "Breadth-first Search"
+slug = "bfs"
+aliases = ["breadth-first-search", "dijkstra", "astar"]
+rubric = '''This category covers various forms of breadth-first searching, including Dijkstra's algorithm and A* when the search space is more complicated than a static graph or grid, finding connected components, and simple image segmentation.'''
+
+[[category]]
+code = "DFS"
+name = "Depth-first Search"
+slug = "dfs"
+aliases = ["depth-first-search", "recursion", "recursive"]
+rubric = '''This category is for various forms of depth-first search or any other kind of recursive search.'''
+
+[[category]]
+code = "Dyn"
+name = "Dynamic Programming"
+slug = "dp"
+aliases = ["dynamic", "dynamic-programming"]
+rubric = '''Problems in this category may involve some kind of dynamic programming, particularly if it's the kind that builds a table bottom-up without recursion. Note that while some consider Dijkstra's algorithm to be a form of dynamic programming, problems involving it may be found under the breadth-first search category.'''
+
+[[category]]
+code = "Memo"
+name = "Memoization"
+slug = "memo"
+aliases = ["memoize", "caching", "cycles"]
+rubric = '''This category includes problems that could use some form of memoization, recording or tracking a state, preprocessing or caching to avoid duplicate work, and cycle finding. If a problem asks for finding something that happens twice (for cycle detection), then it probably goes here.'''
+
+[[category]]
+code = "Opt"
+name = "Optimization"
+slug = "optimization"
+aliases = ["optimize", "opt", "minmax"]
+rubric = '''This category covers various forms of optimization problems, including minimizing or maximizing a value, and linear programming. If a problem mentions the keywords fewest, least, most, lowest, highest, minimum, maximum, smallest, closest, or largest, then it probably goes here. Note that finding a shortest path, while a form of minimization, can be found under its own category rather than here.'''
+
+[[category]]
+code = "Log"
+name = "Logic"
+slug = "logic"
+aliases = ["logic-puzzles", "constraints", "sat"]
+rubric = '''This category includes logic puzzles, and touches on topics such as logic programming, constraint satisfaction, and planning.'''
+
+[[category]]
+code = "Bit"
+name = "Bitwise Arithmetic"
+slug = "bitwise"
+aliases = ["bit", "bits", "binary", "boolean"]
+rubric = '''This category covers bitwise arithmetic, bit twiddling, binary numbers, and boolean logic.'''
+
+[[category]]
+code = "VM"
+name = "Virtual Machines"
+slug = "vm"
+aliases = ["vms", "virtual-machine", "intcode", "assembly"]
+rubric = '''This category involves abstract or virtual machines, assembly language, and interpretation. Note that while some problems may require a working interpreter from a previous problem (hello, Intcode!), they are not included here unless they require a change or an extension to it.'''
+
+[[category]]
+code = "Rev"
+name = "Reverse Engineering"
+slug = "reverse"
+aliases = ["reverse-engineering", "rev"]
+rubric = '''This category is for problems that may require reverse engineering a listing of some kind and possibly patching it. If you have to inspect your input carefully to figure out what it's doing, how it works, or where the flaw is, then this category probably applies.'''
+
+[[category]]
+code = "Sim"
+name = "Simulation"
+slug = "simulation"
+aliases = ["sim", "simulate"]
+rubric = '''This category involves simulations, various games, and problems where the main task is simply to implement a fiddly specification of some kind of process and find the outcome of it. Determinism without any choices for the solver to make is the key here.'''
+
+[[category]]
+code = "Inp"
+name = "Input"
+slug = "input"
+aliases = ["inp", "unstructured"]
+rubric = '''This category is for problems that may involve non-trivial parsing of the input, irregular lines of input, or where the input is simply less structured than usual.'''
+
+[[category]]
+code = "Scal"
+name = "Scaling"
+slug = "scaling"
+aliases = ["scale", "brute-force"]
+rubric = '''This category is for problems where Part Two scales up a variation of a problem from Part One in such a way as to generally rule out brute-force or an obvious way of implementing it and so requires a more clever solution. If Part Two asks you to do something from Part One 101741582076661LOL times or naively extending Part One would exhaust all practical RAM, then it goes here.'''
+
