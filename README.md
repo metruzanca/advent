@@ -31,6 +31,9 @@ advent init go
 advent new # if december, will use today's day (UTC-5/EST)
 advent run # if december, will use today's day
 ```
+
+![Getting started: init, new, run, save, and the assertion on rerun](docs/gifs/getting-started.gif)
+
 ## Solution file examples:
 
 Each day has `part1`, `part2`, and an optional `parse`. Without `parse`, parts receive the raw input string.
@@ -152,6 +155,8 @@ advent browse show 2019/14
 advent browse similar 2021/15
 advent browse new --category grids --random
 ```
+
+![Filtering by topic, inspecting a puzzle, finding lookalikes, and the interactive picker](docs/gifs/browse.gif)
 
 `advent browse new` scaffolds the puzzle like any other day, so
 `advent run --year 2019 --day 14 --save` works as usual. See
