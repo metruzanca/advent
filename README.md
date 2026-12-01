@@ -10,7 +10,7 @@ A language agnostic Advent of Code runner and generator for Go, Gleam, JavaScrip
 - Both parts as functions with optional `parse` function to handle input transformation shared across parts
 - Watch mode via `--watch` for fast iteration
 - Run against example files with `--example` to help with troubleshooting
-- Save results with `--save` to enable TDD-like refactoring of solutions
+- Save results with `--save` to enable TDD-like refactoring of solutions, and with `--example` to lock in example answers
 - View function timings with `--time` for all 3 functions (if `--save` is also present, timing will be saved as well)
 
 ## Install
@@ -94,6 +94,22 @@ def part2(input: str) -> int:
 ```
 
 Python files live in `python/aoc<year>/day<dd>.py` and are imported as `aoc<year>.day<dd>`. Install dependencies with the interpreter you selected, or into a virtualenv under `python/`.
+
+## Saved results
+
+`--save` stores answers in `advent.toml`, and every language shares them:
+
+```toml
+[results.2024]
+1 = { part1 = '123', part2 = '456', example1 = '6', example2 = '9' }
+```
+
+Running `advent run --example --save` fills `example1` and `example2`, which later `--example` runs compare against. Timings saved with `--time` stay per language:
+
+```toml
+[timings.2024.go]
+1 = { part1_ns = 170, part2_ns = 100 }
+```
 
 ## Language commands
 

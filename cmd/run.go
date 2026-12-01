@@ -44,16 +44,15 @@ var runCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		if runSave && runExample {
-			return errors.New("--save cannot be used with --example")
-		}
 		if runSave && runWatch {
 			return errors.New("--save cannot be used with --watch")
 		}
 		u := commandUI(cmd)
 		r := newRunner(root, cfg, u)
 		r.ShowTiming = runTime
-		if !runExample {
+		if runExample {
+			r.Expected = savedExampleExpectations(cfg, target, langs)
+		} else {
 			r.Expected = savedExpectations(cfg, target, langs)
 			if runTime {
 				r.ExpectedTiming = savedTimingExpectations(cfg, target, langs)
@@ -64,7 +63,7 @@ var runCmd = &cobra.Command{
 			if !runSave {
 				return runErr
 			}
-			saveErr := saveResults(root, cfg, target, report, u, runTime)
+			saveErr := saveResults(root, cfg, target, report, u, runTime, runExample)
 			return errors.Join(runErr, saveErr)
 		}
 
@@ -108,18 +107,36 @@ var runCmd = &cobra.Command{
 }
 
 func savedExpectations(cfg config.Config, target day.Target, langs []string) map[string]map[int]string {
-	out := make(map[string]map[int]string)
+	return sharedExpectations(langs, func(part int) (string, bool) {
+		return cfg.Result(target.Year, target.Day, part)
+	})
+}
+
+func savedExampleExpectations(cfg config.Config, target day.Target, langs []string) map[string]map[int]string {
+	return sharedExpectations(langs, func(part int) (string, bool) {
+		return cfg.ExampleResult(target.Year, target.Day, part)
+	})
+}
+
+// sharedExpectations builds the same per-part expectation for every language,
+// because saved answers are no longer keyed by language.
+func sharedExpectations(langs []string, lookup func(part int) (string, bool)) map[string]map[int]string {
+	parts := make(map[int]string)
+	for _, part := range []int{1, 2} {
+		if value, ok := lookup(part); ok {
+			parts[part] = value
+		}
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	out := make(map[string]map[int]string, len(langs))
 	for _, lang := range langs {
-		parts := make(map[int]string)
-		if value, ok := cfg.Result(target.Year, lang, target.Day, 1); ok {
-			parts[1] = value
+		copied := make(map[int]string, len(parts))
+		for part, value := range parts {
+			copied[part] = value
 		}
-		if value, ok := cfg.Result(target.Year, lang, target.Day, 2); ok {
-			parts[2] = value
-		}
-		if len(parts) > 0 {
-			out[lang] = parts
-		}
+		out[lang] = copied
 	}
 	return out
 }
@@ -145,7 +162,7 @@ func savedTimingExpectations(cfg config.Config, target day.Target, langs []strin
 	return out
 }
 
-func saveResults(root string, cfg config.Config, target day.Target, report runner.Report, u *ui.UI, saveTiming bool) error {
+func saveResults(root string, cfg config.Config, target day.Target, report runner.Report, u *ui.UI, saveTiming, example bool) error {
 	langs := make([]string, 0, len(report.Results))
 	for lang := range report.Results {
 		langs = append(langs, lang)
@@ -158,27 +175,26 @@ func saveResults(root string, cfg config.Config, target day.Target, report runne
 		partTimings := report.Timings[lang]
 		var saved []string
 		savedTiming := false
-		if part1, ok := parts[1]; ok {
-			cfg.SetResult(target.Year, lang, target.Day, 1, part1)
-			saved = append(saved, "part 1")
+		for _, part := range []int{1, 2} {
+			answer, ok := parts[part]
+			if !ok {
+				continue
+			}
+			if example {
+				cfg.SetExampleResult(target.Year, target.Day, part, answer)
+				saved = append(saved, fmt.Sprintf("example part %d", part))
+				continue
+			}
+			cfg.SetResult(target.Year, target.Day, part, answer)
+			saved = append(saved, fmt.Sprintf("part %d", part))
 			if saveTiming {
-				if timing, ok := partTimings[1]; ok && timing != nil && timing.Solve > 0 {
-					cfg.SetTiming(target.Year, lang, target.Day, 1, timing.Solve)
+				if timing, ok := partTimings[part]; ok && timing != nil && timing.Solve > 0 {
+					cfg.SetTiming(target.Year, lang, target.Day, part, timing.Solve)
 					savedTiming = true
 				}
 			}
 		}
-		if part2, ok := parts[2]; ok {
-			cfg.SetResult(target.Year, lang, target.Day, 2, part2)
-			saved = append(saved, "part 2")
-			if saveTiming {
-				if timing, ok := partTimings[2]; ok && timing != nil && timing.Solve > 0 {
-					cfg.SetTiming(target.Year, lang, target.Day, 2, timing.Solve)
-					savedTiming = true
-				}
-			}
-		}
-		if saveTiming && len(saved) > 0 {
+		if saveTiming && !example && len(saved) > 0 {
 			parseTiming, hasParse := time.Duration(0), false
 			for _, part := range []int{1, 2} {
 				if _, ok := parts[part]; !ok {
@@ -229,6 +245,6 @@ func init() {
 	runCmd.Flags().IntVar(&runYear, "year", 0, "Advent of Code year (defaults to the current year, UTC-5/EST)")
 	runCmd.Flags().BoolVar(&runExample, "example", false, "run the example input instead of the puzzle input")
 	runCmd.Flags().BoolVarP(&runWatch, "watch", "w", false, "watch the language source folders and rerun on changes")
-	runCmd.Flags().BoolVar(&runSave, "save", false, "save successful part results to advent.toml (timings with --time)")
+	runCmd.Flags().BoolVar(&runSave, "save", false, "save successful part results to advent.toml (example answers with --example, timings with --time)")
 	runCmd.Flags().BoolVar(&runTime, "time", false, "show parse and part timings")
 }

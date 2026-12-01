@@ -45,7 +45,7 @@ func TestToolCommandsRoundTrip(t *testing.T) {
 	cfg.AddLanguage("python")
 	cfg.SetCommand("js", "bun")
 	cfg.SetCommand("python", "python3.14")
-	cfg.SetResult(2024, "js", 1, 1, "6")
+	cfg.SetResult(2024, 1, 1, "6")
 	if err := Save(root, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestToolCommandsRoundTrip(t *testing.T) {
 			t.Fatalf("expected %q in:\n%s", want, text)
 		}
 	}
-	if strings.Index(text, "[js]") > strings.Index(text, "[results]") {
+	if strings.Index(text, "[js]") > strings.Index(text, "[results.") {
 		t.Fatalf("tool tables should come before results:\n%s", text)
 	}
 
@@ -162,9 +162,9 @@ func TestResultsRoundTrip(t *testing.T) {
 	cfg := New()
 	cfg.AddLanguage("go")
 	cfg.AddLanguage("js")
-	cfg.SetResult(2024, "go", 1, 1, "123")
-	cfg.SetResult(2024, "go", 1, 2, "456")
-	cfg.SetResult(2024, "javascript", 2, 1, "abc")
+	cfg.SetResult(2024, 1, 1, "123")
+	cfg.SetResult(2024, 1, 2, "456")
+	cfg.SetResult(2024, 2, 1, "abc")
 	if err := Save(root, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -174,37 +174,77 @@ func TestResultsRoundTrip(t *testing.T) {
 	}
 	text := string(data)
 	for _, want := range []string{
-		"[results.2024.go]",
+		"[results.2024]",
 		"1 = { part1 = '123', part2 = '456' }",
+		"2 = { part1 = 'abc' }",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("expected %q in:\n%s", want, text)
 		}
+	}
+	if strings.Contains(text, "[results.2024.go]") {
+		t.Fatalf("results should not be keyed by language:\n%s", text)
 	}
 
 	loaded, err := Load(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, ok := loaded.Result(2024, "go", 1, 1); !ok || got != "123" {
+	if got, ok := loaded.Result(2024, 1, 1); !ok || got != "123" {
 		t.Fatalf("got %q, %v", got, ok)
 	}
-	if got, ok := loaded.Result(2024, "go", 1, 2); !ok || got != "456" {
+	if got, ok := loaded.Result(2024, 1, 2); !ok || got != "456" {
 		t.Fatalf("got %q, %v", got, ok)
 	}
-	if got, ok := loaded.Result(2024, "js", 2, 1); !ok || got != "abc" {
+	if got, ok := loaded.Result(2024, 2, 1); !ok || got != "abc" {
 		t.Fatalf("got %q, %v", got, ok)
 	}
-	if _, ok := loaded.Result(2024, "js", 2, 2); ok {
+	if _, ok := loaded.Result(2024, 2, 2); ok {
 		t.Fatal("expected missing part 2")
+	}
+}
+
+func TestExampleResultsRoundTrip(t *testing.T) {
+	root := t.TempDir()
+	cfg := New()
+	cfg.SetResult(2024, 1, 1, "123")
+	cfg.SetExampleResult(2024, 1, 1, "6")
+	cfg.SetExampleResult(2024, 1, 2, "9")
+	if err := Save(root, cfg); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	if want := "1 = { part1 = '123', example1 = '6', example2 = '9' }"; !strings.Contains(text, want) {
+		t.Fatalf("expected %q in:\n%s", want, text)
+	}
+
+	loaded, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := loaded.ExampleResult(2024, 1, 1); !ok || got != "6" {
+		t.Fatalf("example 1: got %q, %v", got, ok)
+	}
+	if got, ok := loaded.ExampleResult(2024, 1, 2); !ok || got != "9" {
+		t.Fatalf("example 2: got %q, %v", got, ok)
+	}
+	if got, ok := loaded.Result(2024, 1, 1); !ok || got != "123" {
+		t.Fatalf("part 1: got %q, %v", got, ok)
+	}
+	if _, ok := loaded.Result(2024, 1, 2); ok {
+		t.Fatal("example answers must not be saved as part answers")
 	}
 }
 
 func TestTimingRoundTrip(t *testing.T) {
 	root := t.TempDir()
 	cfg := New()
-	cfg.SetResult(2024, "go", 1, 1, "6")
-	cfg.SetResult(2024, "go", 1, 2, "3")
+	cfg.SetResult(2024, 1, 1, "6")
+	cfg.SetResult(2024, 1, 2, "3")
 	cfg.SetParseTiming(2024, "go", 1, 1453*time.Nanosecond)
 	cfg.SetTiming(2024, "go", 1, 1, 170*time.Nanosecond)
 	cfg.SetTiming(2024, "go", 1, 2, 100*time.Nanosecond)
@@ -216,10 +256,13 @@ func TestTimingRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(data)
-	for _, want := range []string{"parse_ns = 1453", "part1_ns = 170", "part2_ns = 100"} {
+	for _, want := range []string{"[timings.2024.go]", "parse_ns = 1453", "part1_ns = 170", "part2_ns = 100"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("expected %q in:\n%s", want, text)
 		}
+	}
+	if strings.Contains(text, "[results.2024.go]") {
+		t.Fatalf("results should not be keyed by language:\n%s", text)
 	}
 
 	loaded, err := Load(root)
@@ -235,6 +278,9 @@ func TestTimingRoundTrip(t *testing.T) {
 	if got, ok := loaded.Timing(2024, "go", 1, 2); !ok || got != 100*time.Nanosecond {
 		t.Fatalf("part 2 timing: %v, %v", got, ok)
 	}
+	if _, ok := loaded.ParseTiming(2024, "js", 1); ok {
+		t.Fatal("timings must stay per language")
+	}
 }
 
 func TestResultEscaping(t *testing.T) {
@@ -242,7 +288,7 @@ func TestResultEscaping(t *testing.T) {
 		t.Run(value, func(t *testing.T) {
 			root := t.TempDir()
 			cfg := New()
-			cfg.SetResult(2024, "go", 1, 1, value)
+			cfg.SetResult(2024, 1, 1, value)
 			if err := Save(root, cfg); err != nil {
 				t.Fatal(err)
 			}
@@ -250,7 +296,7 @@ func TestResultEscaping(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got, ok := loaded.Result(2024, "go", 1, 1); !ok || got != value {
+			if got, ok := loaded.Result(2024, 1, 1); !ok || got != value {
 				t.Fatalf("got %q, %v, want %q", got, ok, value)
 			}
 		})
@@ -323,5 +369,60 @@ func TestResolveRejectsInvalidDefaultLanguage(t *testing.T) {
 	cfg.DefaultLanguage = "cobol"
 	if _, err := ResolveLanguages(cfg, nil); err == nil {
 		t.Fatal("expected an unknown default language to fail")
+	}
+}
+
+func TestLoadMigratesPerLanguageResults(t *testing.T) {
+	root := t.TempDir()
+	data := `version = 1
+languages = ['go', 'js']
+
+[results.2024.go]
+1 = { part1 = '123', part2 = '456', parse_ns = 10, part1_ns = 20 }
+
+[results.2024.javascript]
+1 = { part1 = '123', part2 = '456' }
+2 = { part1 = 'abc' }
+`
+	if err := os.WriteFile(filepath.Join(root, FileName), []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := loaded.Result(2024, 1, 1); !ok || got != "123" {
+		t.Fatalf("part 1: got %q, %v", got, ok)
+	}
+	if got, ok := loaded.Result(2024, 1, 2); !ok || got != "456" {
+		t.Fatalf("part 2: got %q, %v", got, ok)
+	}
+	if got, ok := loaded.Result(2024, 2, 1); !ok || got != "abc" {
+		t.Fatalf("day 2: got %q, %v", got, ok)
+	}
+	if got, ok := loaded.Timing(2024, "go", 1, 1); !ok || got != 20*time.Nanosecond {
+		t.Fatalf("go part 1 timing: %v, %v", got, ok)
+	}
+	if got, ok := loaded.ParseTiming(2024, "go", 1); !ok || got != 10*time.Nanosecond {
+		t.Fatalf("go parse timing: %v, %v", got, ok)
+	}
+	if _, ok := loaded.Timing(2024, "js", 1, 1); ok {
+		t.Fatal("js should not inherit go timings")
+	}
+
+	if err := Save(root, loaded); err != nil {
+		t.Fatal(err)
+	}
+	text, err := os.ReadFile(filepath.Join(root, FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"[results.2024]", "[timings.2024.go]", "1 = { part1 = '123', part2 = '456' }"} {
+		if !strings.Contains(string(text), want) {
+			t.Fatalf("expected %q in:\n%s", want, text)
+		}
+	}
+	if strings.Contains(string(text), "[results.2024.go]") {
+		t.Fatalf("old result table should be migrated:\n%s", text)
 	}
 }

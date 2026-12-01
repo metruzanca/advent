@@ -216,12 +216,10 @@ func (r *Runner) Run(ctx context.Context, target day.Target, langs []string, exa
 		}
 		var expected map[int]string
 		var expectedTiming *TimingExpectation
-		if !example {
-			expected = r.Expected[name]
-			if r.ShowTiming {
-				if saved, ok := r.ExpectedTiming[name]; ok {
-					expectedTiming = &saved
-				}
+		expected = r.Expected[name]
+		if !example && r.ShowTiming {
+			if saved, ok := r.ExpectedTiming[name]; ok {
+				expectedTiming = &saved
 			}
 		}
 		parts, timings, runErr := r.runLanguage(ctx, adapter, r.Commands[name], target, data, expected, expectedTiming)

@@ -415,7 +415,7 @@ func TestRunTimingComparisons(t *testing.T) {
 	}
 }
 
-func TestRunSkipsSavedAssertionsForExample(t *testing.T) {
+func TestRunShowsSavedExampleAssertions(t *testing.T) {
 	root := t.TempDir()
 	p := paths.New(root)
 	if err := os.MkdirAll(filepath.Dir(p.ExampleFile(2024, 1)), 0o755); err != nil {
@@ -432,14 +432,17 @@ func TestRunSkipsSavedAssertionsForExample(t *testing.T) {
 		Adapters: map[string]lang.Adapter{"go": adapter},
 		Out:      &out,
 		Err:      io.Discard,
-		Expected: map[string]map[int]string{"go": {1: "11", 2: "22"}},
+		Expected: map[string]map[int]string{"go": {1: "11", 2: "99"}},
 	}
 	if _, err := r.Run(context.Background(), day.Target{Year: 2024, Day: 1}, []string{"go"}, true); err != nil {
 		t.Fatal(err)
 	}
 	output := out.String()
-	if strings.Contains(output, "saved ") || strings.Contains(output, "(match)") || strings.Contains(output, "(mismatch)") {
-		t.Fatalf("example run should not show assertions:\n%s", output)
+	if !strings.Contains(output, "saved 11 == 11 (match)") {
+		t.Fatalf("missing example match assertion:\n%s", output)
+	}
+	if !strings.Contains(output, "saved 99 != 22 (mismatch)") {
+		t.Fatalf("missing example mismatch assertion:\n%s", output)
 	}
 	if !strings.Contains(output, "2024 day 01 (example)") {
 		t.Fatalf("missing example header:\n%s", output)
