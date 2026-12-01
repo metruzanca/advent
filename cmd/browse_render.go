@@ -33,6 +33,22 @@ func (t *table) add(cells ...cell) {
 }
 
 func (t *table) render(u *ui.UI, w io.Writer) {
+	widths := t.layout(ui.Width(w))
+	header := make([]cell, len(t.headers))
+	for i, name := range t.headers {
+		header[i] = styled(name, ui.Header)
+	}
+	fmt.Fprintln(w, renderRow(u, header, widths))
+	for _, row := range t.rows {
+		fmt.Fprintln(w, renderRow(u, row, widths))
+	}
+}
+
+// layout sizes the columns, honoring the per-column caps and shrinking the
+// widest columns until the table fits the terminal. Widths are never reduced
+// below minColumnWidth, so a tiny terminal still shows truncated text rather
+// than columns collapsing to nothing.
+func (t *table) layout(available int) []int {
 	widths := make([]int, len(t.headers))
 	for i, header := range t.headers {
 		widths[i] = runeLen(header)
@@ -50,15 +66,36 @@ func (t *table) render(u *ui.UI, w io.Writer) {
 			widths[i] = t.maxWidths[i]
 		}
 	}
-	header := make([]cell, len(t.headers))
-	for i, name := range t.headers {
-		header[i] = styled(name, ui.Header)
+	if available <= 0 {
+		return widths
 	}
-	fmt.Fprintln(w, renderRow(u, header, widths))
-	for _, row := range t.rows {
-		fmt.Fprintln(w, renderRow(u, row, widths))
+	const gutter = 2
+	total := func() int {
+		sum := gutter * (len(widths) - 1)
+		for _, width := range widths {
+			sum += width
+		}
+		return sum
 	}
+	for total() > available {
+		widest := -1
+		for i := len(widths) - 1; i >= 0; i-- {
+			if widths[i] <= minColumnWidth {
+				continue
+			}
+			if widest == -1 || widths[i] > widths[widest] {
+				widest = i
+			}
+		}
+		if widest == -1 {
+			break
+		}
+		widths[widest]--
+	}
+	return widths
 }
+
+const minColumnWidth = 8
 
 func renderRow(u *ui.UI, row []cell, widths []int) string {
 	var b strings.Builder

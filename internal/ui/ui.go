@@ -165,3 +165,17 @@ func IsTerminalReader(r io.Reader) bool {
 	}
 	return xterm.IsTerminal(f.Fd())
 }
+
+// Width returns the terminal width of w in columns, or zero when w is not a
+// terminal or the size cannot be read (for example when piped to a file).
+func Width(w io.Writer) int {
+	f, ok := w.(*os.File)
+	if !ok {
+		return 0
+	}
+	width, _, err := xterm.GetSize(f.Fd())
+	if err != nil {
+		return 0
+	}
+	return width
+}

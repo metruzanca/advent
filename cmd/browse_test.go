@@ -190,6 +190,35 @@ func TestTableAlignment(t *testing.T) {
 	}
 }
 
+func TestTableLayoutFitsTerminal(t *testing.T) {
+	tbl := &table{
+		headers:   []string{"YEAR", "TITLE", "TAGS"},
+		maxWidths: []int{0, 0, 0},
+	}
+	tbl.add(plain("2021"), plain("Hydrothermal Venture"), plain("spatial, grids, scaling"))
+	tbl.add(plain("2015"), plain("Perfectly Spherical Houses in a Vacuum"), plain("grids"))
+
+	natural := tbl.layout(0)
+	if natural[1] != len("Perfectly Spherical Houses in a Vacuum") {
+		t.Fatalf("natural title width = %d", natural[1])
+	}
+
+	const available = 50
+	widths := tbl.layout(available)
+	total := 2 * (len(widths) - 1)
+	for _, width := range widths {
+		total += width
+	}
+	if total > available {
+		t.Fatalf("layout %v totals %d, want <= %d", widths, total, available)
+	}
+	for i, width := range widths {
+		if width < minColumnWidth && natural[i] > minColumnWidth {
+			t.Fatalf("column %d shrank to %d, below the %d minimum", i, width, minColumnWidth)
+		}
+	}
+}
+
 func TestWrap(t *testing.T) {
 	lines := wrap("one two three four five", 9)
 	for _, line := range lines {
