@@ -29,6 +29,8 @@ type SimilarOptions struct {
 	Limit int
 	// Exclude skips puzzles by Puzzle.Key, typically the already-solved ones.
 	Exclude map[string]bool
+	// Filter narrows the candidate pool before scoring.
+	Filter *Filter
 }
 
 // Similar ranks the puzzles most like seed. The seed itself is always
@@ -40,6 +42,9 @@ func (c *Catalog) Similar(seed *Puzzle, opts SimilarOptions) []Match {
 			continue
 		}
 		if opts.Exclude[candidate.Key()] {
+			continue
+		}
+		if opts.Filter != nil && !opts.Filter.match(c, candidate) {
 			continue
 		}
 		score, reasons := c.score(seed, candidate)
@@ -69,19 +74,20 @@ type Recommendation struct {
 // Recommend runs a similarity search from every seed and picks the best
 // unsolved suggestions, listing each suggestion once under the seed it matches
 // best. Seeds should be ordered the way they were solved; the caller decides.
-func (c *Catalog) Recommend(seeds []*Puzzle, perSeed int, exclude map[string]bool) []Recommendation {
+func (c *Catalog) Recommend(seeds []*Puzzle, opts SimilarOptions) []Recommendation {
+	perSeed := opts.Limit
 	if perSeed <= 0 {
 		perSeed = 3
 	}
-	taken := make(map[string]bool, len(exclude))
-	for key, solved := range exclude {
+	taken := make(map[string]bool, len(opts.Exclude))
+	for key, solved := range opts.Exclude {
 		if solved {
 			taken[key] = true
 		}
 	}
 	out := make([]Recommendation, 0, len(seeds))
 	for _, seed := range seeds {
-		matches := c.Similar(seed, SimilarOptions{Exclude: taken})
+		matches := c.Similar(seed, SimilarOptions{Exclude: taken, Filter: opts.Filter})
 		var picked []Match
 		for _, match := range matches {
 			if len(picked) == perSeed {

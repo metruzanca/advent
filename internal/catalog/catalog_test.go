@@ -315,7 +315,7 @@ func TestRecommend(t *testing.T) {
 	seedB, _ := c.Lookup(2021, 15)
 	solved := map[string]bool{seedA.Key(): true, seedB.Key(): true}
 
-	recs := c.Recommend([]*Puzzle{seedA, seedB}, 3, solved)
+	recs := c.Recommend([]*Puzzle{seedA, seedB}, SimilarOptions{Limit: 3, Exclude: solved})
 	if len(recs) != 2 {
 		t.Fatalf("recommendations = %d, want 2", len(recs))
 	}

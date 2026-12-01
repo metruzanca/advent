@@ -51,6 +51,8 @@ const (
 type Filter struct {
 	// Years limits by event year.
 	Years []int
+	// Days limits by day of December.
+	Days []int
 	// Categories requires every listed category to be present.
 	Categories []*Category
 	// Difficulties limits by bucket name. Empty matches all buckets.
@@ -85,6 +87,9 @@ type Query struct {
 
 func (f Filter) match(c *Catalog, p *Puzzle) bool {
 	if len(f.Years) > 0 && !containsInt(f.Years, p.Year) {
+		return false
+	}
+	if len(f.Days) > 0 && !containsInt(f.Days, p.Day) {
 		return false
 	}
 	for _, category := range f.Categories {
