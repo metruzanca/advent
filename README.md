@@ -12,6 +12,7 @@ A language agnostic Advent of Code runner and generator for Go, Gleam, JavaScrip
 - Run against example files with `--example` to help with troubleshooting
 - Save results with `--save` to enable TDD-like refactoring of solutions, and with `--example` to lock in example answers
 - View function timings with `--time` for all 3 functions (if `--save` is also present, timing will be saved as well)
+- Browse all 262 past puzzles offline with `advent browse`, filter by topic or difficulty, and find puzzles similar to ones you solved
 
 ## Install
 
@@ -139,6 +140,23 @@ When not running in a terminal (CI, scripts), `advent init` keeps an existing co
 ## Adding a language
 
 See [docs/adding-languages.md](docs/adding-languages.md) for the full list of places to touch when adding support for another language.
+
+## Practice problems
+
+Every binary embeds a catalog of the 262 past puzzles (2015-2025) with their
+topics, solve-time metrics, and megathread links:
+
+```sh
+advent browse --category bfs --max-lead 10m
+advent browse show 2019/14
+advent browse similar 2021/15
+advent browse new --category grids --random
+```
+
+`advent browse new` scaffolds the puzzle like any other day, so
+`advent run --year 2019 --day 14 --save` works as usual. See
+[docs/practice.md](docs/practice.md) for the metrics, categories, and how
+similarity is scored.
 
 ## Inputs
 

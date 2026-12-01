@@ -44,6 +44,7 @@ func init() {
 	rootCmd.AddCommand(newCmd)
 	rootCmd.AddCommand(runCmd)
 	rootCmd.AddCommand(versionCmd)
+	rootCmd.AddCommand(browseCmd)
 }
 
 func Execute(ctx context.Context) error {
