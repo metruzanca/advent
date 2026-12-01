@@ -26,8 +26,8 @@ Every adapter communicates with the shared runner through this contract:
 | stdout | The answer, followed by a newline. |
 | exit code | `0` on success, non-zero on failure. |
 
-The answer is the trimmed stdout for the selected part. Empty stdout counts
-as a failure. All other stdout is ignored, so keep diagnostics on stderr.
+The answer is the last non-empty line of stdout. Empty stdout counts as a
+failure. Earlier lines are ignored, so keep diagnostics on stderr.
 
 ### Timing marker
 

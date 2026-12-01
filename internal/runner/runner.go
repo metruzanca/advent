@@ -262,7 +262,7 @@ func (r *Runner) runLanguage(ctx context.Context, adapter lang.Adapter, command 
 			failures++
 			continue
 		}
-		answer := strings.TrimSpace(result.Stdout)
+		answer := answerLine(result.Stdout)
 		if answer == "" {
 			fmt.Fprintf(r.Out, "  %s %s\n", r.styleOut(ui.Bold, fmt.Sprintf("part %d:", part)), r.styleOut(ui.Warning, "(no output)"))
 			failures++
@@ -351,6 +351,17 @@ var ansiPattern = regexp.MustCompile(`\x1b\[[0-9;]*[A-Za-z]`)
 
 func stripANSI(message string) string {
 	return ansiPattern.ReplaceAllString(message, "")
+}
+
+// answerLine returns the last non-empty line of stdout. Solutions may print
+// debug output before the answer, but the answer must be the final line.
+func answerLine(stdout string) string {
+	trimmed := strings.TrimSpace(stdout)
+	if trimmed == "" {
+		return ""
+	}
+	lines := strings.Split(trimmed, "\n")
+	return strings.TrimSpace(lines[len(lines)-1])
 }
 
 func (r *Runner) printIndented(message string) {

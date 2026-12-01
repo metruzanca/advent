@@ -208,6 +208,42 @@ func TestRunReport(t *testing.T) {
 	}
 }
 
+func TestRunUsesLastStdoutLineAsAnswer(t *testing.T) {
+	root := t.TempDir()
+	p := paths.New(root)
+	if err := os.MkdirAll(filepath.Dir(p.InputFile(2024, 1)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p.InputFile(2024, 1), []byte("input\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	adapter := &fakeAdapter{name: "go", outputs: map[int]string{
+		1: "debug: loading input\ndebug: 42 rows\n11\n",
+		2: "22\n\n",
+	}}
+	var out bytes.Buffer
+	r := &Runner{
+		Root:     root,
+		Paths:    p,
+		Adapters: map[string]lang.Adapter{"go": adapter},
+		Out:      &out,
+		Err:      io.Discard,
+	}
+	report, err := r.Run(context.Background(), day.Target{Year: 2024, Day: 1}, []string{"go"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Results["go"][1] != "11" || report.Results["go"][2] != "22" {
+		t.Fatalf("unexpected report: %+v", report)
+	}
+	if strings.Contains(out.String(), "debug:") {
+		t.Fatalf("debug output should not be treated as an answer:\n%s", out.String())
+	}
+	if !strings.Contains(out.String(), "part 1: 11") {
+		t.Fatalf("missing answer:\n%s", out.String())
+	}
+}
+
 func TestRunPassesConfiguredCommand(t *testing.T) {
 	root := t.TempDir()
 	p := paths.New(root)
