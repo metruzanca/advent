@@ -92,8 +92,8 @@ func (s *answerStream) writeLine(line string) error {
 	return err
 }
 
-// stderrStream forwards a solution's stderr as it is produced, dropping the
-// ADVENT_TIMING marker so it never reaches the screen. The marker is still
+// stderrStream forwards a solution's stderr as it is produced, dropping
+// ADVENT_TIMING markers so they never reach the screen. The markers are still
 // parsed from the captured stream for --time.
 type stderrStream struct {
 	dst     io.Writer

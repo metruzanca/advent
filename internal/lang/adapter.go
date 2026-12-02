@@ -65,7 +65,8 @@ type RunResult struct {
 
 type Prepared interface {
 	// RunPart runs one part of the day, forwarding the solution's own output to
-	// out as it is produced.
+	// out as it is produced. out.Runs tells the runtime how many timed
+	// iterations to perform in its single process.
 	RunPart(ctx context.Context, part int, input []byte, out RunOptions) (RunResult, error)
 	Close() error
 }
