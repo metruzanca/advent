@@ -12,6 +12,7 @@ A language agnostic Advent of Code runner and generator for Go, Gleam, JavaScrip
 - Run against example files with `--example` to help with troubleshooting
 - Save results with `--save` to enable TDD-like refactoring of solutions, and with `--example` to lock in example answers
 - View function timings with `--time` for all 3 functions (if `--save` is also present, timing will be saved as well)
+- Solution logs stream to the terminal from any language, while `--save` still stores only the final answer
 - Browse all 262 past puzzles offline with `advent browse`, filter by topic or difficulty, and find puzzles similar to ones you solved
 
 ## Install

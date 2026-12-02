@@ -22,12 +22,19 @@ Every adapter communicates with the shared runner through this contract:
 | stdin | The whole puzzle input (or example input), with trailing newlines removed. Read it to EOF. |
 | `ADVENT_PART` | `1` or `2`. Reject anything else with a clear error. |
 | `ADVENT_TIME` | `1` when timings should be reported. |
-| stderr | Errors. Optionally one `ADVENT_TIMING` line (see below). |
-| stdout | The answer, followed by a newline. |
+| stderr | Anything you like: errors, progress, debug output. Optionally one `ADVENT_TIMING` line (see below). |
+| stdout | Anything you like, with the answer as the final non-empty line. |
 | exit code | `0` on success, non-zero on failure. |
 
-The answer is the last non-empty line of stdout. Empty stdout counts as a
-failure. Earlier lines are ignored, so keep diagnostics on stderr.
+The answer is the last non-empty line of stdout; empty stdout counts as a
+failure. Everything else the process writes, on either stream, is forwarded to
+the user as it is produced, so `io.println`, `console.log`, `fmt.Println`,
+`Console.WriteLine`, and friends all work for debugging. `advent run --save`
+stores only that final stdout line.
+
+Output is shown with a `│` gutter, one line behind for stdout because the
+newest line is held back as the answer candidate. Lines are forwarded exactly
+as written, including any ANSI color.
 
 ### Timing marker
 
@@ -78,8 +85,13 @@ type Tool struct {
 	MinimumVersion string   // optional, for example "3.9"
 }
 
+type RunOptions struct {
+	Stdout io.Writer // receives stdout as it is produced
+	Stderr io.Writer // receives stderr as it is produced
+}
+
 type Prepared interface {
-	RunPart(ctx context.Context, part int, input []byte) (RunResult, error)
+	RunPart(ctx context.Context, part int, input []byte, out RunOptions) (RunResult, error)
 	Close() error
 }
 ```
@@ -108,6 +120,10 @@ Rules every adapter must follow:
   the user's project (see section 3.2).
 - If an older advent version used a visible runtime layout, detect it in
   `Init` and return `lang.ErrOldLayout` instead of mixing layouts.
+- Always run the solution through `lang.Exec(cmd, input, out)`. It captures both
+  streams, forwards them to `out`, parses the timing marker, and builds the
+  error message, so every language behaves the same. Set `cmd.Dir` and `cmd.Env`
+  before calling it, and do not set `cmd.Stdout`, `cmd.Stderr`, or `cmd.Stdin`.
 - `Prepare` verifies the toolchain and the day file, builds what is needed,
   and returns a `Prepared`. The input is not passed to `Prepare`; it arrives
   in `RunPart`.
