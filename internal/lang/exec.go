@@ -15,6 +15,10 @@ import (
 type RunOptions struct {
 	Stdout io.Writer
 	Stderr io.Writer
+	// Runs is how many timed iterations the runtime should perform in a single
+	// process. Zero and one both mean a single run. Runtimes must loop in one
+	// process so engines with a JIT can warm up.
+	Runs int
 }
 
 // Exec runs a prepared command with input on stdin, forwarding stdout and
