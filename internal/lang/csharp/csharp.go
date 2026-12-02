@@ -114,27 +114,30 @@ internal static class Runtime
         }
 
         var watch = new Stopwatch();
-        long parseNs = -1;
-        object? value = raw;
-
         var parse = FindParse(day);
-        if (parse is not null)
+        var runs = TimingRuns();
+        object? answer = null;
+        for (var run = 0; run < runs; run++)
         {
-            watch.Start();
-            value = parse.Invoke(null, new object?[] { raw });
+            long parseNs = -1;
+            object? value = raw;
+            if (parse is not null)
+            {
+                watch.Restart();
+                value = parse.Invoke(null, new object?[] { raw });
+                watch.Stop();
+                parseNs = Nanoseconds(watch);
+            }
+
+            watch.Restart();
+            answer = method.Invoke(null, new[] { value });
             watch.Stop();
-            parseNs = Nanoseconds(watch);
-            watch.Reset();
-        }
+            var solveNs = Nanoseconds(watch);
 
-        watch.Start();
-        var answer = method.Invoke(null, new[] { value });
-        watch.Stop();
-        var solveNs = Nanoseconds(watch);
-
-        if (Environment.GetEnvironmentVariable("ADVENT_TIME") == "1")
-        {
-            Console.Error.WriteLine($"ADVENT_TIMING parse_ns={parseNs} solve_ns={solveNs}");
+            if (Environment.GetEnvironmentVariable("ADVENT_TIME") == "1")
+            {
+                Console.Error.WriteLine($"ADVENT_TIMING parse_ns={parseNs} solve_ns={solveNs}");
+            }
         }
 
         Console.WriteLine(FormatAnswer(answer));
@@ -144,6 +147,12 @@ internal static class Runtime
     private static long Nanoseconds(Stopwatch watch)
     {
         return (long)(watch.ElapsedTicks * (1_000_000_000.0 / Stopwatch.Frequency));
+    }
+
+    private static int TimingRuns()
+    {
+        var raw = Environment.GetEnvironmentVariable("ADVENT_RUNS");
+        return int.TryParse(raw, out var runs) && runs > 0 ? runs : 1;
     }
 
     private static MethodInfo? FindParse(Type day)
@@ -504,7 +513,11 @@ type prepared struct {
 func (p *prepared) RunPart(ctx context.Context, part int, input []byte, out lang.RunOptions) (lang.RunResult, error) {
 	cmd := exec.CommandContext(ctx, p.command, p.dll)
 	cmd.Dir = p.root
-	cmd.Env = dotnetEnv("ADVENT_PART="+strconv.Itoa(part), "ADVENT_TIME=1")
+	cmd.Env = dotnetEnv(
+		"ADVENT_PART="+strconv.Itoa(part),
+		"ADVENT_TIME=1",
+		"ADVENT_RUNS="+strconv.Itoa(lang.RunsOrDefault(out.Runs)),
+	)
 	return lang.Exec(cmd, input, out)
 }
 
