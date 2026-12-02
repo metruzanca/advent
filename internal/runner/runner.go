@@ -257,10 +257,32 @@ func (r *Runner) runLanguage(ctx context.Context, adapter lang.Adapter, command 
 	parseShown := false
 	var failures int
 	for part := 1; part <= 2; part++ {
-		result, runErr := prepared.RunPart(ctx, part, input)
+		stdoutLog := newAnswerStream(r.UI, r.Out)
+		stderrLog := newStderrStream(r.UI, r.Err)
+		result, runErr := prepared.RunPart(ctx, part, input, lang.RunOptions{
+			Stdout: stdoutLog,
+			Stderr: stderrLog,
+		})
+		var streamErr error
+		if runErr != nil {
+			// A failed part has no answer, so show everything it printed.
+			streamErr = stdoutLog.Flush()
+		} else {
+			streamErr = stdoutLog.Close()
+		}
+		if err := stderrLog.Close(); err != nil && streamErr == nil {
+			streamErr = err
+		}
+		if runErr == nil {
+			runErr = streamErr
+		}
 		if runErr != nil {
 			fmt.Fprintf(r.Out, "  %s %s\n", r.styleOut(ui.Bold, fmt.Sprintf("part %d:", part)), r.styleOut(ui.Error, "error"))
-			r.printIndented(runErr.Error())
+			// Solution stderr was already forwarded as it was produced, so only
+			// repeat the message when the user has not seen it.
+			if !stderrLog.Wrote() {
+				r.printIndented(runErr.Error())
+			}
 			failures++
 			continue
 		}

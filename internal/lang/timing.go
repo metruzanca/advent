@@ -33,6 +33,11 @@ func ParseTiming(stderr string) (*Timing, string) {
 	return timing, strings.Join(cleaned, "\n")
 }
 
+// IsTimingMarker reports whether a stderr line is the hidden timing marker.
+func IsTimingMarker(line string) bool {
+	return strings.HasPrefix(strings.TrimSpace(line), timingMarker)
+}
+
 func parseTimingLine(line string) *Timing {
 	fields := strings.Fields(strings.TrimPrefix(line, timingMarker))
 	timing := &Timing{}

@@ -102,7 +102,7 @@ export function part2(values) {
 		t.Fatal(err)
 	}
 	defer prepared.Close()
-	result, err := prepared.RunPart(context.Background(), 1, []byte("1\n2\n3\n"))
+	result, err := prepared.RunPart(context.Background(), 1, []byte("1\n2\n3\n"), lang.RunOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ export function part2(input) { return input.split("\n").length; }
 		t.Fatal(err)
 	}
 	defer prepared.Close()
-	result, err := prepared.RunPart(context.Background(), 1, []byte("abc\n"))
+	result, err := prepared.RunPart(context.Background(), 1, []byte("abc\n"), lang.RunOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ export function part2(input) { return Value; }
 		t.Fatal(err)
 	}
 	defer prepared.Close()
-	result, err := prepared.RunPart(context.Background(), 1, []byte("ignored\n"))
+	result, err := prepared.RunPart(context.Background(), 1, []byte("ignored\n"), lang.RunOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

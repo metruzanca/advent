@@ -54,7 +54,9 @@ type RunResult struct {
 }
 
 type Prepared interface {
-	RunPart(ctx context.Context, part int, input []byte) (RunResult, error)
+	// RunPart runs one part of the day, forwarding the solution's own output to
+	// out as it is produced.
+	RunPart(ctx context.Context, part int, input []byte, out RunOptions) (RunResult, error)
 	Close() error
 }
 

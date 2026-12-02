@@ -190,7 +190,7 @@ func Part2(values []int) int { return len(values) }
 	}
 	defer prepared.Close()
 
-	result, err := prepared.RunPart(context.Background(), 1, []byte("1 2 3\n"))
+	result, err := prepared.RunPart(context.Background(), 1, []byte("1 2 3\n"), lang.RunOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func Part2(values []int) int { return len(values) }
 	if result.Timing.Solve <= 0 {
 		t.Fatalf("expected solve timing, got %+v", result.Timing)
 	}
-	result, err = prepared.RunPart(context.Background(), 2, []byte("1 2 3\n"))
+	result, err = prepared.RunPart(context.Background(), 2, []byte("1 2 3\n"), lang.RunOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +255,7 @@ func Part2(input string) int { return dep.Value }
 		t.Fatal(err)
 	}
 	defer prepared.Close()
-	result, err := prepared.RunPart(context.Background(), 1, []byte("ignored\n"))
+	result, err := prepared.RunPart(context.Background(), 1, []byte("ignored\n"), lang.RunOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

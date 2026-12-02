@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/metruzanca/advent/internal/lang"
 	"github.com/metruzanca/advent/internal/paths"
 )
 
@@ -172,7 +173,7 @@ public static class Day01
 		t.Fatal(err)
 	}
 	defer prepared.Close()
-	result, err := prepared.RunPart(context.Background(), 1, []byte("1\n2\n3\n"))
+	result, err := prepared.RunPart(context.Background(), 1, []byte("1\n2\n3\n"), lang.RunOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +212,7 @@ public static class Day01
 		t.Fatal(err)
 	}
 	defer prepared.Close()
-	result, err := prepared.RunPart(context.Background(), 1, []byte("abc\n"))
+	result, err := prepared.RunPart(context.Background(), 1, []byte("abc\n"), lang.RunOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

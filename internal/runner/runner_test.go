@@ -128,6 +128,7 @@ func TestRunRejectsEmptyInput(t *testing.T) {
 type fakeAdapter struct {
 	name      string
 	outputs   map[int]string
+	stderr    map[int]string
 	timings   map[int]*lang.Timing
 	durations map[int]time.Duration
 	failPart  int
@@ -156,6 +157,7 @@ func (f *fakeAdapter) Prepare(_ context.Context, _ string, _, _ int, command str
 	f.command = command
 	return &fakePrepared{
 		outputs:   f.outputs,
+		stderr:    f.stderr,
 		timings:   f.timings,
 		durations: f.durations,
 		failPart:  f.failPart,
@@ -167,24 +169,34 @@ func (f *fakeAdapter) WatchTargets(string, int, int) []string { return nil }
 
 type fakePrepared struct {
 	outputs   map[int]string
+	stderr    map[int]string
 	timings   map[int]*lang.Timing
 	durations map[int]time.Duration
 	failPart  int
 	received  map[int][]byte
 }
 
-func (p *fakePrepared) RunPart(_ context.Context, part int, input []byte) (lang.RunResult, error) {
+func (p *fakePrepared) RunPart(_ context.Context, part int, input []byte, out lang.RunOptions) (lang.RunResult, error) {
 	if p.received != nil {
 		p.received[part] = append([]byte(nil), input...)
 	}
-	if part == p.failPart {
-		return lang.RunResult{}, errors.New("boom")
+	stdout, stderr := p.outputs[part], p.stderr[part]
+	if out.Stdout != nil {
+		_, _ = io.WriteString(out.Stdout, stdout)
 	}
-	return lang.RunResult{
-		Stdout:   p.outputs[part],
+	if out.Stderr != nil {
+		_, _ = io.WriteString(out.Stderr, stderr)
+	}
+	result := lang.RunResult{
+		Stdout:   stdout,
+		Stderr:   stderr,
 		Timing:   p.timings[part],
 		Duration: p.durations[part],
-	}, nil
+	}
+	if part == p.failPart {
+		return result, errors.New("boom")
+	}
+	return result, nil
 }
 
 func (p *fakePrepared) Close() error { return nil }
@@ -215,7 +227,7 @@ func TestRunReport(t *testing.T) {
 	}
 }
 
-func TestRunUsesLastStdoutLineAsAnswer(t *testing.T) {
+func TestRunStreamsLogsAndKeepsAnswer(t *testing.T) {
 	root := t.TempDir()
 	p := paths.New(root)
 	if err := os.MkdirAll(filepath.Dir(p.InputFile(2024, 1)), 0o755); err != nil {
@@ -224,30 +236,84 @@ func TestRunUsesLastStdoutLineAsAnswer(t *testing.T) {
 	if err := os.WriteFile(p.InputFile(2024, 1), []byte("input\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	adapter := &fakeAdapter{name: "go", outputs: map[int]string{
-		1: "debug: loading input\ndebug: 42 rows\n11\n",
-		2: "22\n\n",
-	}}
-	var out bytes.Buffer
+	adapter := &fakeAdapter{
+		name: "go",
+		outputs: map[int]string{
+			1: "debug: loading input\ndebug: 42 rows\n11\n",
+			2: "22\n\n",
+		},
+		stderr: map[int]string{
+			1: "warning: this one is slow\n",
+		},
+	}
+	var out, errOut bytes.Buffer
 	r := &Runner{
 		Root:     root,
 		Paths:    p,
 		Adapters: map[string]lang.Adapter{"go": adapter},
 		Out:      &out,
-		Err:      io.Discard,
+		Err:      &errOut,
 	}
 	report, err := r.Run(context.Background(), day.Target{Year: 2024, Day: 1}, []string{"go"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if report.Results["go"][1] != "11" || report.Results["go"][2] != "22" {
-		t.Fatalf("unexpected report: %+v", report)
+		t.Fatalf("only the final stdout line should be saved: %+v", report.Results)
 	}
-	if strings.Contains(out.String(), "debug:") {
-		t.Fatalf("debug output should not be treated as an answer:\n%s", out.String())
+	for _, want := range []string{"debug: loading input", "debug: 42 rows", "part 1: 11"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("stdout is missing %q:\n%s", want, out.String())
+		}
 	}
-	if !strings.Contains(out.String(), "part 1: 11") {
-		t.Fatalf("missing answer:\n%s", out.String())
+	if strings.Contains(out.String(), "│ 11") {
+		t.Fatalf("the answer was forwarded as a log:\n%s", out.String())
+	}
+	if !strings.Contains(errOut.String(), "warning: this one is slow") {
+		t.Fatalf("stderr was not forwarded:\n%s", errOut.String())
+	}
+}
+
+func TestRunPrintsLogsOnFailureWithoutDuplicatingStderr(t *testing.T) {
+	root := t.TempDir()
+	p := paths.New(root)
+	if err := os.MkdirAll(filepath.Dir(p.InputFile(2024, 1)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p.InputFile(2024, 1), []byte("input\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	adapter := &fakeAdapter{
+		name: "go",
+		// A single stdout line is normally held back as the answer, so a
+		// failure has to flush it instead of dropping it.
+		outputs:  map[int]string{1: "debug: about to fail\n"},
+		stderr:   map[int]string{1: "trace: boom\n"},
+		failPart: 1,
+	}
+	var out, errOut bytes.Buffer
+	r := &Runner{
+		Root:     root,
+		Paths:    p,
+		Adapters: map[string]lang.Adapter{"go": adapter},
+		Out:      &out,
+		Err:      &errOut,
+	}
+	report, err := r.Run(context.Background(), day.Target{Year: 2024, Day: 1}, []string{"go"}, false)
+	if err == nil {
+		t.Fatal("expected the failing part to return an error")
+	}
+	if _, ok := report.Results["go"][1]; ok {
+		t.Fatalf("a failed part must not be saved: %+v", report.Results)
+	}
+	if !strings.Contains(out.String(), "debug: about to fail") {
+		t.Fatalf("stdout logs were lost on failure:\n%s", out.String())
+	}
+	if !strings.Contains(out.String(), "part 1: error") {
+		t.Fatalf("missing the error line:\n%s", out.String())
+	}
+	if got := strings.Count(out.String()+errOut.String(), "trace: boom"); got != 1 {
+		t.Fatalf("stderr appeared %d times, want once:\nstdout:\n%s\nstderr:\n%s", got, out.String(), errOut.String())
 	}
 }
 

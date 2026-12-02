@@ -1,15 +1,12 @@
 package python
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
-	"strings"
-	"time"
 
 	"github.com/metruzanca/advent/internal/fsutil"
 	"github.com/metruzanca/advent/internal/lang"
@@ -200,34 +197,11 @@ type prepared struct {
 	module  string
 }
 
-func (p *prepared) RunPart(ctx context.Context, part int, input []byte) (lang.RunResult, error) {
+func (p *prepared) RunPart(ctx context.Context, part int, input []byte, out lang.RunOptions) (lang.RunResult, error) {
 	cmd := exec.CommandContext(ctx, p.command, p.runner, p.project, p.module, strconv.Itoa(part))
 	cmd.Dir = p.root
-	cmd.Stdin = bytes.NewReader(input)
 	cmd.Env = append(os.Environ(), "ADVENT_PART="+strconv.Itoa(part), "ADVENT_TIME=1")
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	start := time.Now()
-	err := cmd.Run()
-	timing, cleanStderr := lang.ParseTiming(stderr.String())
-	result := lang.RunResult{
-		Stdout:   stdout.String(),
-		Stderr:   cleanStderr,
-		Duration: time.Since(start),
-		Timing:   timing,
-	}
-	if err != nil {
-		msg := strings.TrimSpace(cleanStderr)
-		if msg == "" {
-			msg = strings.TrimSpace(stdout.String())
-		}
-		if msg == "" {
-			msg = err.Error()
-		}
-		return result, fmt.Errorf("%s", msg)
-	}
-	return result, nil
+	return lang.Exec(cmd, input, out)
 }
 
 func (p *prepared) Close() error { return nil }

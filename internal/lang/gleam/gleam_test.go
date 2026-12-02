@@ -137,7 +137,7 @@ pub fn part2(values: List(Int)) -> Int {
 		t.Fatal(err)
 	}
 	defer prepared.Close()
-	result, err := prepared.RunPart(context.Background(), 1, []byte("1\n2\n3\n"))
+	result, err := prepared.RunPart(context.Background(), 1, []byte("1\n2\n3\n"), lang.RunOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

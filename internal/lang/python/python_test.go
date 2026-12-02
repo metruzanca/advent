@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/metruzanca/advent/internal/lang"
 	"github.com/metruzanca/advent/internal/paths"
 )
 
@@ -72,7 +73,7 @@ def part2(values: list[int]) -> int:
 		t.Fatal(err)
 	}
 	defer prepared.Close()
-	result, err := prepared.RunPart(context.Background(), 1, []byte("1\n2\n3\n"))
+	result, err := prepared.RunPart(context.Background(), 1, []byte("1\n2\n3\n"), lang.RunOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +111,7 @@ def part2(input: str) -> int:
 		t.Fatal(err)
 	}
 	defer prepared.Close()
-	result, err := prepared.RunPart(context.Background(), 1, []byte("abc\n"))
+	result, err := prepared.RunPart(context.Background(), 1, []byte("abc\n"), lang.RunOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +149,7 @@ def part2(input: str) -> int:
 		t.Fatal(err)
 	}
 	defer prepared.Close()
-	if _, err := prepared.RunPart(context.Background(), 1, []byte("x\n")); err == nil || !strings.Contains(err.Error(), "returned None") {
+	if _, err := prepared.RunPart(context.Background(), 1, []byte("x\n"), lang.RunOptions{}); err == nil || !strings.Contains(err.Error(), "returned None") {
 		t.Fatalf("got %v, want None error", err)
 	}
 }
