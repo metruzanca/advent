@@ -215,6 +215,87 @@ func Part2(values []int) int { return len(values) }
 	}
 }
 
+func TestRunIntegrationWithParseValue(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go is not installed")
+	}
+	root := t.TempDir()
+	a := New()
+	if _, err := a.Scaffold(context.Background(), root, 2024, 1, ""); err != nil {
+		t.Fatal(err)
+	}
+	p := paths.New(root)
+	solution := `package day01
+
+import "strings"
+
+func Parse(input string) []string { return strings.Fields(input) }
+func Part1(values []string) int { return len(values) }
+func Part2(values []string) int { return len(values) + 1 }
+`
+	if err := os.WriteFile(p.GoSolutionFile(2024, 1), []byte(solution), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := a.Prepare(context.Background(), root, 2024, 1, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer prepared.Close()
+	result, err := prepared.RunPart(context.Background(), 1, []byte("a b c\n"), lang.RunOptions{Runs: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(result.Stdout) != "3" {
+		t.Fatalf("got %q", result.Stdout)
+	}
+	if result.Timing == nil || !result.Timing.HasParse {
+		t.Fatalf("expected parse timing, got %+v", result.Timing)
+	}
+	if result.Timing.Runs != 2 {
+		t.Fatalf("expected 2 runs, got %+v", result.Timing)
+	}
+}
+
+func TestRunIntegrationWithoutParse(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go is not installed")
+	}
+	root := t.TempDir()
+	a := New()
+	if _, err := a.Scaffold(context.Background(), root, 2024, 1, ""); err != nil {
+		t.Fatal(err)
+	}
+	p := paths.New(root)
+	solution := `package day01
+
+import "strings"
+
+func Part1(input string) int { return len(strings.Fields(input)) }
+func Part2(input string) int { return len(input) }
+`
+	if err := os.WriteFile(p.GoSolutionFile(2024, 1), []byte(solution), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := a.Prepare(context.Background(), root, 2024, 1, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer prepared.Close()
+	result, err := prepared.RunPart(context.Background(), 1, []byte("a b c\n"), lang.RunOptions{Runs: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(result.Stdout) != "3" {
+		t.Fatalf("got %q", result.Stdout)
+	}
+	if result.Timing == nil || result.Timing.HasParse {
+		t.Fatalf("expected timing without parse, got %+v", result.Timing)
+	}
+	if result.Timing.Runs != 2 {
+		t.Fatalf("expected 2 runs, got %+v", result.Timing)
+	}
+}
+
 func TestUserDependencyIsPickedUp(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go is not installed")
