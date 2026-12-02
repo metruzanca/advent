@@ -65,31 +65,41 @@ def main():
     raw = sys.stdin.read()
 
     parse = getattr(module, "parse", None)
-    value = raw
-    parse_ns = -1
-    if callable(parse):
-        start = time.perf_counter_ns()
-        value = parse(raw)
-        parse_ns = time.perf_counter_ns() - start
-
     fn = getattr(module, "part" + part, None)
     if not callable(fn):
         print(f"{module_name} does not define part{part}", file=sys.stderr)
         return 2
 
-    start = time.perf_counter_ns()
-    answer = fn(value)
-    solve_ns = time.perf_counter_ns() - start
+    answer = None
+    for _ in range(timing_runs()):
+        value = raw
+        parse_ns = -1
+        if callable(parse):
+            start = time.perf_counter_ns()
+            value = parse(raw)
+            parse_ns = time.perf_counter_ns() - start
 
-    if answer is None:
-        print(f"part{part} returned None", file=sys.stderr)
-        return 1
+        start = time.perf_counter_ns()
+        answer = fn(value)
+        solve_ns = time.perf_counter_ns() - start
 
-    if os.environ.get("ADVENT_TIME") == "1":
-        print(f"ADVENT_TIMING parse_ns={parse_ns} solve_ns={solve_ns}", file=sys.stderr)
+        if answer is None:
+            print(f"part{part} returned None", file=sys.stderr)
+            return 1
+
+        if os.environ.get("ADVENT_TIME") == "1":
+            print(f"ADVENT_TIMING parse_ns={parse_ns} solve_ns={solve_ns}", file=sys.stderr)
 
     print(answer)
     return 0
+
+
+def timing_runs():
+    try:
+        runs = int(os.environ.get("ADVENT_RUNS", "1"))
+    except ValueError:
+        return 1
+    return runs if runs > 0 else 1
 
 
 if __name__ == "__main__":
@@ -200,7 +210,11 @@ type prepared struct {
 func (p *prepared) RunPart(ctx context.Context, part int, input []byte, out lang.RunOptions) (lang.RunResult, error) {
 	cmd := exec.CommandContext(ctx, p.command, p.runner, p.project, p.module, strconv.Itoa(part))
 	cmd.Dir = p.root
-	cmd.Env = append(os.Environ(), "ADVENT_PART="+strconv.Itoa(part), "ADVENT_TIME=1")
+	cmd.Env = append(os.Environ(),
+		"ADVENT_PART="+strconv.Itoa(part),
+		"ADVENT_TIME=1",
+		"ADVENT_RUNS="+strconv.Itoa(lang.RunsOrDefault(out.Runs)),
+	)
 	return lang.Exec(cmd, input, out)
 }
 
