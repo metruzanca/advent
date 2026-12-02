@@ -55,8 +55,10 @@ func (r *ScaffoldResult) Merge(other ScaffoldResult) {
 }
 
 type RunResult struct {
-	Stdout   string
-	Stderr   string
+	Stdout string
+	Stderr string
+	// Duration is the whole process wall time, including startup and any
+	// repeated runs. Use Timing for per-function measurements.
 	Duration time.Duration
 	Timing   *Timing
 }

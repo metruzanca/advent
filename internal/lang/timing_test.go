@@ -55,6 +55,13 @@ func TestParseTimingMalformed(t *testing.T) {
 	}
 }
 
+func TestParseTimingNegativeSolve(t *testing.T) {
+	timing, _ := ParseTiming("ADVENT_TIMING parse_ns=-1 solve_ns=-1\n")
+	if timing != nil {
+		t.Fatalf("unexpected timing: %+v", timing)
+	}
+}
+
 func TestParseTimingAveragesRuns(t *testing.T) {
 	stderr := strings.Join([]string{
 		"ADVENT_TIMING parse_ns=5000 solve_ns=100000",

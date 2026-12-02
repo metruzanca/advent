@@ -78,8 +78,10 @@ func parseTimingLine(line string) (timingSample, bool) {
 			if err != nil {
 				return timingSample{}, false
 			}
-			sample.solve = time.Duration(ns)
-			sample.hasSolve = true
+			if ns >= 0 {
+				sample.solve = time.Duration(ns)
+				sample.hasSolve = true
+			}
 		}
 	}
 	if !sample.hasParse && !sample.hasSolve {
