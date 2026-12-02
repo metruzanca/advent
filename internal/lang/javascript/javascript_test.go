@@ -102,7 +102,7 @@ export function part2(values) {
 		t.Fatal(err)
 	}
 	defer prepared.Close()
-	result, err := prepared.RunPart(context.Background(), 1, []byte("1\n2\n3\n"), lang.RunOptions{})
+	result, err := prepared.RunPart(context.Background(), 1, []byte("1\n2\n3\n"), lang.RunOptions{Runs: 3})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,6 +111,9 @@ export function part2(values) {
 	}
 	if result.Timing == nil || !result.Timing.HasParse {
 		t.Fatalf("expected parse timing, got %+v", result.Timing)
+	}
+	if result.Timing.Runs != 3 {
+		t.Fatalf("expected 3 runs, got %+v", result.Timing)
 	}
 	if result.Timing.Solve <= 0 {
 		t.Fatalf("expected solve timing, got %+v", result.Timing)

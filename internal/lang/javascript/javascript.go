@@ -56,20 +56,29 @@ if (typeof fn !== "function") {
   process.exit(2);
 }
 
+function timingRuns() {
+  const runs = Number.parseInt(process.env.ADVENT_RUNS ?? "1", 10);
+  return Number.isFinite(runs) && runs > 0 ? runs : 1;
+}
+
 try {
-  const parseStart = process.hrtime.bigint();
-  const value = hasParse ? await parse(input) : input;
-  const solveStart = process.hrtime.bigint();
-  const result = await fn(value);
-  const solveEnd = process.hrtime.bigint();
-  if (process.env.ADVENT_TIME === "1") {
-    const parseNs = hasParse ? (solveStart - parseStart).toString() : "-1";
-    const solveNs = (solveEnd - solveStart).toString();
-    console.error("ADVENT_TIMING parse_ns=" + parseNs + " solve_ns=" + solveNs);
-  }
-  if (result === undefined) {
-    console.error("part" + part + " returned undefined");
-    process.exit(1);
+  const runs = timingRuns();
+  let result;
+  for (let run = 0; run < runs; run++) {
+    const parseStart = process.hrtime.bigint();
+    const value = hasParse ? await parse(input) : input;
+    const solveStart = process.hrtime.bigint();
+    result = await fn(value);
+    const solveEnd = process.hrtime.bigint();
+    if (process.env.ADVENT_TIME === "1") {
+      const parseNs = hasParse ? (solveStart - parseStart).toString() : "-1";
+      const solveNs = (solveEnd - solveStart).toString();
+      console.error("ADVENT_TIMING parse_ns=" + parseNs + " solve_ns=" + solveNs);
+    }
+    if (result === undefined) {
+      console.error("part" + part + " returned undefined");
+      process.exit(1);
+    }
   }
   console.log(String(result));
 } catch (error) {
@@ -221,7 +230,11 @@ func (p *prepared) RunPart(ctx context.Context, part int, input []byte, out lang
 	name, args := invocation(p.command, p.runtime, p.dayFile, part)
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = p.root
-	cmd.Env = append(os.Environ(), "ADVENT_PART="+strconv.Itoa(part), "ADVENT_TIME=1")
+	cmd.Env = append(os.Environ(),
+		"ADVENT_PART="+strconv.Itoa(part),
+		"ADVENT_TIME=1",
+		"ADVENT_RUNS="+strconv.Itoa(lang.RunsOrDefault(out.Runs)),
+	)
 	return lang.Exec(cmd, input, out)
 }
 
