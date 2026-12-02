@@ -66,43 +66,21 @@ func MainNoParse[R1, R2 any](part1 func(string) R1, part2 func(string) R2) {
 		fail("read input: %v", err)
 	}
 	part := selectedPart()
-	start := time.Now()
+	runs := timingRuns()
 	switch part {
 	case 1:
-		answer, err := call(func() R1 { return part1(raw) })
-		emitTiming(-1, time.Since(start))
+		answer, err := solveRuns(runs, func() R1 { return part1(raw) })
 		printAnswer(answer, err)
 	case 2:
-		answer, err := call(func() R2 { return part2(raw) })
-		emitTiming(-1, time.Since(start))
+		answer, err := solveRuns(runs, func() R2 { return part2(raw) })
 		printAnswer(answer, err)
 	}
 }
 
 // Main runs a day with a Parse function that returns a single value.
 func Main[T, R1, R2 any](parse func(string) T, part1 func(T) R1, part2 func(T) R2) {
-	raw, err := readInput()
-	if err != nil {
-		fail("read input: %v", err)
-	}
-	parseStart := time.Now()
-	parsed, err := callErr(func() (T, error) { return parse(raw), nil })
-	parseDuration := time.Since(parseStart)
-	if err != nil {
-		fail("parse: %v", err)
-	}
-	part := selectedPart()
-	start := time.Now()
-	switch part {
-	case 1:
-		answer, err := call(func() R1 { return part1(parsed) })
-		emitTiming(parseDuration, time.Since(start))
-		printAnswer(answer, err)
-	case 2:
-		answer, err := call(func() R2 { return part2(parsed) })
-		emitTiming(parseDuration, time.Since(start))
-		printAnswer(answer, err)
-	}
+	parseValue := func(raw string) (T, error) { return parse(raw), nil }
+	MainErr(parseValue, part1, part2)
 }
 
 // MainErr runs a day with a Parse function that returns (value, error).
@@ -111,22 +89,14 @@ func MainErr[T, R1, R2 any](parse func(string) (T, error), part1 func(T) R1, par
 	if err != nil {
 		fail("read input: %v", err)
 	}
-	parseStart := time.Now()
-	parsed, err := callErr(func() (T, error) { return parse(raw) })
-	parseDuration := time.Since(parseStart)
-	if err != nil {
-		fail("parse: %v", err)
-	}
 	part := selectedPart()
-	start := time.Now()
+	runs := timingRuns()
 	switch part {
 	case 1:
-		answer, err := call(func() R1 { return part1(parsed) })
-		emitTiming(parseDuration, time.Since(start))
+		answer, err := parseAndSolveRuns(runs, raw, parse, func(value T) R1 { return part1(value) })
 		printAnswer(answer, err)
 	case 2:
-		answer, err := call(func() R2 { return part2(parsed) })
-		emitTiming(parseDuration, time.Since(start))
+		answer, err := parseAndSolveRuns(runs, raw, parse, func(value T) R2 { return part2(value) })
 		printAnswer(answer, err)
 	}
 }
@@ -148,6 +118,15 @@ func selectedPart() int {
 	return part
 }
 
+// timingRuns returns how many timed iterations to run in this process.
+func timingRuns() int {
+	runs, err := strconv.Atoi(os.Getenv("ADVENT_RUNS"))
+	if err != nil || runs < 1 {
+		return 1
+	}
+	return runs
+}
+
 func call[T any](fn func() T) (value T, err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -164,6 +143,42 @@ func callErr[T any](fn func() (T, error)) (value T, err error) {
 		}
 	}()
 	return fn()
+}
+
+// solveRuns calls fn runs times in one process and reports every run.
+func solveRuns[T any](runs int, fn func() T) (T, error) {
+	var answer T
+	var err error
+	for i := 0; i < runs; i++ {
+		start := time.Now()
+		answer, err = call(fn)
+		emitTiming(-1, time.Since(start))
+		if err != nil {
+			return answer, err
+		}
+	}
+	return answer, nil
+}
+
+// parseAndSolveRuns parses the input again for each run so every part call sees
+// fresh data, and reports both timings for each iteration.
+func parseAndSolveRuns[T, R any](runs int, raw string, parse func(string) (T, error), fn func(T) R) (R, error) {
+	var answer R
+	for i := 0; i < runs; i++ {
+		parseStart := time.Now()
+		value, err := callErr(func() (T, error) { return parse(raw) })
+		parseDuration := time.Since(parseStart)
+		if err != nil {
+			return answer, fmt.Errorf("parse: %w", err)
+		}
+		solveStart := time.Now()
+		answer, err = call(func() R { return fn(value) })
+		emitTiming(parseDuration, time.Since(solveStart))
+		if err != nil {
+			return answer, err
+		}
+	}
+	return answer, nil
 }
 
 func emitTiming(parse, solve time.Duration) {
@@ -604,7 +619,11 @@ type prepared struct {
 
 func (p *prepared) RunPart(ctx context.Context, part int, input []byte, out lang.RunOptions) (lang.RunResult, error) {
 	cmd := exec.CommandContext(ctx, p.binary)
-	cmd.Env = append(os.Environ(), "ADVENT_PART="+strconv.Itoa(part), "ADVENT_TIME=1")
+	cmd.Env = append(os.Environ(),
+		"ADVENT_PART="+strconv.Itoa(part),
+		"ADVENT_TIME=1",
+		"ADVENT_RUNS="+strconv.Itoa(lang.RunsOrDefault(out.Runs)),
+	)
 	return lang.Exec(cmd, input, out)
 }
 

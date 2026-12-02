@@ -28,6 +28,14 @@ func CommandOrDefault(command, fallback string) string {
 	return fallback
 }
 
+// RunsOrDefault returns runs when it is positive, otherwise 1.
+func RunsOrDefault(runs int) int {
+	if runs < 1 {
+		return 1
+	}
+	return runs
+}
+
 type ScaffoldResult struct {
 	Created []string
 	Skipped []string
