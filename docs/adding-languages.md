@@ -21,8 +21,9 @@ Every adapter communicates with the shared runner through this contract:
 |---|---|
 | stdin | The whole puzzle input (or example input), with trailing newlines removed. Read it to EOF. |
 | `ADVENT_PART` | `1` or `2`. Reject anything else with a clear error. |
+| `ADVENT_RUNS` | How many timed iterations to perform in one process. Default to 1 when unset, invalid, or below 1. |
 | `ADVENT_TIME` | `1` when timings should be reported. |
-| stderr | Anything you like: errors, progress, debug output. Optionally one `ADVENT_TIMING` line (see below). |
+| stderr | Anything you like: errors, progress, debug output. Optionally one `ADVENT_TIMING` line per run (see below). |
 | stdout | Anything you like, with the answer as the final non-empty line. |
 | exit code | `0` on success, non-zero on failure. |
 
@@ -38,7 +39,7 @@ as written, including any ANSI color.
 
 ### Timing marker
 
-When `ADVENT_TIME=1`, the process must print exactly one line to stderr:
+When `ADVENT_TIME=1`, the process prints one line per run to stderr:
 
 ```text
 ADVENT_TIMING parse_ns=<int> solve_ns=<int>
@@ -48,9 +49,15 @@ ADVENT_TIMING parse_ns=<int> solve_ns=<int>
 - `parse_ns` covers only the parse call.
 - `solve_ns` covers only the part call, not process startup or input reading.
 
-`lang.ParseTiming` strips this line from stderr and turns it into a
-`lang.Timing`. If the marker is missing, advent falls back to wall-clock
-process time and shows no parse timing.
+Do the repetition inside the process: read stdin once, resolve `ADVENT_PART`
+once, then repeat parse and the part `ADVENT_RUNS` times. Re-parse on every
+iteration so a part that mutates its input sees fresh data. Print the answer
+once after the last run. Emitting one marker per run lets the shared runner
+discard the slowest sample and average the rest, while keeping every run in the
+same interpreter so engines with a JIT can warm up.
+
+`lang.ParseTiming` strips these lines from stderr and turns them into a
+`lang.Timing` whose `Parse` and `Solve` values are those averages.
 
 ## 2. The adapter interface
 
@@ -88,6 +95,7 @@ type Tool struct {
 type RunOptions struct {
 	Stdout io.Writer // receives stdout as it is produced
 	Stderr io.Writer // receives stderr as it is produced
+	Runs   int       // timed iterations in one process; 0 or 1 means once
 }
 
 type Prepared interface {
@@ -124,6 +132,10 @@ Rules every adapter must follow:
   streams, forwards them to `out`, parses the timing marker, and builds the
   error message, so every language behaves the same. Set `cmd.Dir` and `cmd.Env`
   before calling it, and do not set `cmd.Stdout`, `cmd.Stderr`, or `cmd.Stdin`.
+- Put `ADVENT_PART`, `ADVENT_TIME=1`, and
+  `ADVENT_RUNS=lang.RunsOrDefault(out.Runs)` in `cmd.Env`. The generated runtime
+  must perform every timed iteration inside one process; do not launch a
+  subprocess per run.
 - `Prepare` verifies the toolchain and the day file, builds what is needed,
   and returns a `Prepared`. The input is not passed to `Prepare`; it arrives
   in `RunPart`.
@@ -184,6 +196,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 
 	"github.com/metruzanca/advent/internal/fsutil"
 	"github.com/metruzanca/advent/internal/lang"
@@ -245,21 +258,20 @@ func (a *Adapter) Prepare(ctx context.Context, root string, year, day int, comma
 }
 
 type prepared struct {
+	root    string
 	command string
 	// ...
 }
 
-func (p *prepared) RunPart(ctx context.Context, part int, input []byte) (lang.RunResult, error) {
-	// Run the program with cmd.Stdin = bytes.NewReader(input) and
-	// ADVENT_PART / ADVENT_TIME in cmd.Env. Then:
-	//
-	//   timing, cleanStderr := lang.ParseTiming(stderr.String())
-	//   result := lang.RunResult{Stdout: stdout.String(), Stderr: cleanStderr,
-	//       Duration: time.Since(start), Timing: timing}
-	//
-	// On failure, return an error built from cleanStderr, falling back to
-	// stdout and then err.Error().
-	return lang.RunResult{}, nil
+func (p *prepared) RunPart(ctx context.Context, part int, input []byte, out lang.RunOptions) (lang.RunResult, error) {
+	cmd := exec.CommandContext(ctx, p.command /* , args... */)
+	cmd.Dir = p.root
+	cmd.Env = append(os.Environ(),
+		"ADVENT_PART="+strconv.Itoa(part),
+		"ADVENT_TIME=1",
+		"ADVENT_RUNS="+strconv.Itoa(lang.RunsOrDefault(out.Runs)),
+	)
+	return lang.Exec(cmd, input, out)
 }
 
 func (p *prepared) Close() error { return nil }
@@ -470,7 +482,7 @@ Check that:
   selection as `[<lang>] cmd` in `advent.toml`.
 - `new` prints `wrote` once and `kept` on the second run.
 - `--example` reads `inputs/<year>/<day>.example.txt`.
-- `--time` shows one parse line (only if `Parse` exists) and per-part times.
+- `--time` shows one parse line (only if `Parse` exists) and per-part times averaged over the five runs.
 - `--save` writes results to `advent.toml` and the next run prints a match.
 - `--watch` reruns on solution edits and does not loop on build output.
 

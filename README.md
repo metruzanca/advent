@@ -11,7 +11,7 @@ A language agnostic Advent of Code runner and generator for Go, Gleam, JavaScrip
 - Watch mode via `--watch` for fast iteration
 - Run against example files with `--example` to help with troubleshooting
 - Save results with `--save` to enable TDD-like refactoring of solutions, and with `--example` to lock in example answers
-- View function timings with `--time` for all 3 functions (if `--save` is also present, timing will be saved as well)
+- View function timings with `--time` for all 3 functions; each part runs 5 times and reports the mean with the slowest run dropped (if `--save` is also present, timing will be saved as well)
 - Solution logs stream to the terminal from any language, while `--save` still stores only the final answer
 - Browse all 262 past puzzles offline with `advent browse`, filter by topic or difficulty, and find puzzles similar to ones you solved
 
@@ -115,6 +115,8 @@ Running `advent run --example --save` fills `example1` and `example2`, which lat
 [timings.2024.go]
 1 = { part1_ns = 170, part2_ns = 100 }
 ```
+
+Timings are measured by running parse and the part five times in one process and averaging the results after discarding the slowest sample. Keeping the runs in one process lets JIT engines warm up, and discarding the slowest sample removes the cold first run.
 
 ## Language commands
 
