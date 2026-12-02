@@ -255,6 +255,10 @@ func (r *Runner) runLanguage(ctx context.Context, adapter lang.Adapter, command 
 	parts = make(map[int]string, 2)
 	timings = make(map[int]*lang.Timing, 2)
 	parseShown := false
+	runs := 1
+	if r.ShowTiming {
+		runs = lang.DefaultTimingRuns
+	}
 	var failures int
 	for part := 1; part <= 2; part++ {
 		stdoutLog := newAnswerStream(r.UI, r.Out)
@@ -262,6 +266,7 @@ func (r *Runner) runLanguage(ctx context.Context, adapter lang.Adapter, command 
 		result, runErr := prepared.RunPart(ctx, part, input, lang.RunOptions{
 			Stdout: stdoutLog,
 			Stderr: stderrLog,
+			Runs:   runs,
 		})
 		var streamErr error
 		if runErr != nil {
@@ -294,10 +299,8 @@ func (r *Runner) runLanguage(ctx context.Context, adapter lang.Adapter, command 
 		}
 		parts[part] = answer
 
-		partDuration := result.Duration
 		timing := result.Timing
 		if timing != nil {
-			partDuration = timing.Solve
 			timings[part] = timing
 		}
 
@@ -312,11 +315,11 @@ func (r *Runner) runLanguage(ctx context.Context, adapter lang.Adapter, command 
 			parseShown = true
 		}
 
-		if r.ShowTiming {
+		if r.ShowTiming && timing != nil {
 			fmt.Fprintf(r.Out, "  %s %s %s\n",
 				r.styleOut(ui.Bold, fmt.Sprintf("part %d:", part)),
 				answer,
-				r.styleOut(ui.Dim, "("+formatDuration(partDuration)+")"),
+				r.styleOut(ui.Dim, "("+formatDuration(timing.Solve)+")"),
 			)
 		} else {
 			fmt.Fprintf(r.Out, "  %s %s\n",
@@ -328,9 +331,9 @@ func (r *Runner) runLanguage(ctx context.Context, adapter lang.Adapter, command 
 		if saved, ok := expected[part]; ok {
 			r.printAssertion(saved, answer)
 		}
-		if r.ShowTiming && expectedTiming != nil {
+		if r.ShowTiming && timing != nil && expectedTiming != nil {
 			if saved, ok := expectedTiming.Parts[part]; ok {
-				r.printTimingComparison(saved, partDuration)
+				r.printTimingComparison(saved, timing.Solve)
 			}
 		}
 	}

@@ -134,6 +134,8 @@ type fakeAdapter struct {
 	failPart  int
 	// received records the input passed to each part.
 	received map[int][]byte
+	// runs records the RunOptions.Runs value passed to each part.
+	runs map[int]int
 	// command records the executable handed to the last Prepare or Scaffold.
 	command string
 }
@@ -162,6 +164,7 @@ func (f *fakeAdapter) Prepare(_ context.Context, _ string, _, _ int, command str
 		durations: f.durations,
 		failPart:  f.failPart,
 		received:  f.received,
+		runs:      f.runs,
 	}, nil
 }
 
@@ -174,11 +177,15 @@ type fakePrepared struct {
 	durations map[int]time.Duration
 	failPart  int
 	received  map[int][]byte
+	runs      map[int]int
 }
 
 func (p *fakePrepared) RunPart(_ context.Context, part int, input []byte, out lang.RunOptions) (lang.RunResult, error) {
 	if p.received != nil {
 		p.received[part] = append([]byte(nil), input...)
+	}
+	if p.runs != nil {
+		p.runs[part] = out.Runs
 	}
 	stdout, stderr := p.outputs[part], p.stderr[part]
 	if out.Stdout != nil {
@@ -513,6 +520,88 @@ func TestRunHidesTimingsByDefault(t *testing.T) {
 		if strings.Contains(output, unwanted) {
 			t.Fatalf("unexpected %q:\n%s", unwanted, output)
 		}
+	}
+}
+
+func TestRunPassesTimingRuns(t *testing.T) {
+	cases := []struct {
+		name       string
+		showTiming bool
+		want       int
+	}{
+		{name: "without timing", want: 1},
+		{name: "with timing", showTiming: true, want: lang.DefaultTimingRuns},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			p := paths.New(root)
+			if err := os.MkdirAll(filepath.Dir(p.InputFile(2024, 1)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p.InputFile(2024, 1), []byte("input\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			runs := make(map[int]int)
+			adapter := &fakeAdapter{
+				name:    "go",
+				outputs: map[int]string{1: "11", 2: "22"},
+				runs:    runs,
+			}
+			r := &Runner{
+				Root:       root,
+				Paths:      p,
+				Adapters:   map[string]lang.Adapter{"go": adapter},
+				Out:        io.Discard,
+				Err:        io.Discard,
+				ShowTiming: tc.showTiming,
+			}
+			if _, err := r.Run(context.Background(), day.Target{Year: 2024, Day: 1}, []string{"go"}, false); err != nil {
+				t.Fatal(err)
+			}
+			for part := 1; part <= 2; part++ {
+				if got := runs[part]; got != tc.want {
+					t.Fatalf("part %d runs = %d, want %d", part, got, tc.want)
+				}
+			}
+		})
+	}
+}
+
+func TestRunDoesNotFallBackToWallClock(t *testing.T) {
+	root := t.TempDir()
+	p := paths.New(root)
+	if err := os.MkdirAll(filepath.Dir(p.InputFile(2024, 1)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p.InputFile(2024, 1), []byte("input\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	adapter := &fakeAdapter{
+		name:      "go",
+		outputs:   map[int]string{1: "11", 2: "22"},
+		durations: map[int]time.Duration{1: 123 * time.Millisecond, 2: 456 * time.Millisecond},
+	}
+	var out bytes.Buffer
+	r := &Runner{
+		Root:       root,
+		Paths:      p,
+		Adapters:   map[string]lang.Adapter{"go": adapter},
+		Out:        &out,
+		Err:        io.Discard,
+		ShowTiming: true,
+	}
+	if _, err := r.Run(context.Background(), day.Target{Year: 2024, Day: 1}, []string{"go"}, false); err != nil {
+		t.Fatal(err)
+	}
+	output := out.String()
+	for _, unwanted := range []string{"123ms", "456ms", "parse:"} {
+		if strings.Contains(output, unwanted) {
+			t.Fatalf("unexpected %q:\n%s", unwanted, output)
+		}
+	}
+	if !strings.Contains(output, "part 1: 11") {
+		t.Fatalf("missing answer line:\n%s", output)
 	}
 }
 
