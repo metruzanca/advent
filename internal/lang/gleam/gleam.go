@@ -41,7 +41,8 @@ target = "erlang"
 gleam_stdlib = ">= 0.44.0 and < 2.0.0"
 `
 
-const runtimeSource = `import gleam/io
+const runtimeSource = `import gleam/int
+import gleam/io
 
 @external(erlang, "advent_runtime_ffi", "read_stdin")
 fn read_stdin() -> String
@@ -58,30 +59,18 @@ fn print_error(message: String) -> Nil
 @external(erlang, "advent_runtime_ffi", "exit")
 fn exit(code: Int) -> Nil
 
-@external(erlang, "advent_runtime_ffi", "monotonic_us")
-fn monotonic_us() -> Int
+@external(erlang, "advent_runtime_ffi", "monotonic_ns")
+fn monotonic_ns() -> Int
 
 @external(erlang, "advent_runtime_ffi", "emit_timing")
 fn emit_timing(parse_ns: Int, solve_ns: Int) -> Nil
 
 pub fn run(part1: fn(String) -> a, part2: fn(String) -> b) -> Nil {
   let input = read_stdin()
-  let solve_start = monotonic_us()
+  let runs = timing_runs()
   case get_env("ADVENT_PART") {
-    "1" -> {
-      let answer = part1(input)
-      let elapsed = monotonic_us() - solve_start
-      let solve_ns = elapsed * 1000
-      emit_timing(-1, solve_ns)
-      io.println(format_answer(answer))
-    }
-    "2" -> {
-      let answer = part2(input)
-      let elapsed = monotonic_us() - solve_start
-      let solve_ns = elapsed * 1000
-      emit_timing(-1, solve_ns)
-      io.println(format_answer(answer))
-    }
+    "1" -> io.println(format_answer(run_part(input, runs, part1)))
+    "2" -> io.println(format_answer(run_part(input, runs, part2)))
     _ -> {
       print_error("ADVENT_PART must be 1 or 2")
       exit(1)
@@ -95,37 +84,64 @@ pub fn run_parsed(
   part2: fn(parsed) -> b,
 ) -> Nil {
   let input = read_stdin()
-  let parse_start = monotonic_us()
-  let value = parse(input)
-  let parse_elapsed = monotonic_us() - parse_start
-  let parse_ns = parse_elapsed * 1000
-  let solve_start = monotonic_us()
+  let runs = timing_runs()
   case get_env("ADVENT_PART") {
-    "1" -> {
-      let answer = part1(value)
-      let solve_elapsed = monotonic_us() - solve_start
-      let solve_ns = solve_elapsed * 1000
-      emit_timing(parse_ns, solve_ns)
-      io.println(format_answer(answer))
-    }
-    "2" -> {
-      let answer = part2(value)
-      let solve_elapsed = monotonic_us() - solve_start
-      let solve_ns = solve_elapsed * 1000
-      emit_timing(parse_ns, solve_ns)
-      io.println(format_answer(answer))
-    }
+    "1" -> io.println(format_answer(run_parsed_part(input, runs, parse, part1)))
+    "2" -> io.println(format_answer(run_parsed_part(input, runs, parse, part2)))
     _ -> {
       print_error("ADVENT_PART must be 1 or 2")
       exit(1)
     }
   }
 }
+
+fn timing_runs() -> Int {
+  case int.parse(get_env("ADVENT_RUNS")) {
+    Ok(runs) if runs > 0 -> runs
+    _ -> 1
+  }
+}
+
+fn run_part(input: String, runs: Int, part: fn(String) -> a) -> a {
+  repeat(runs, fn() {
+    let solve_start = monotonic_ns()
+    let answer = part(input)
+    let solve_ns = monotonic_ns() - solve_start
+    emit_timing(-1, solve_ns)
+    answer
+  })
+}
+
+fn run_parsed_part(
+  input: String,
+  runs: Int,
+  parse: fn(String) -> parsed,
+  part: fn(parsed) -> a,
+) -> a {
+  repeat(runs, fn() {
+    let parse_start = monotonic_ns()
+    let value = parse(input)
+    let parse_ns = monotonic_ns() - parse_start
+    let solve_start = monotonic_ns()
+    let answer = part(value)
+    let solve_ns = monotonic_ns() - solve_start
+    emit_timing(parse_ns, solve_ns)
+    answer
+  })
+}
+
+fn repeat(runs: Int, step: fn() -> a) -> a {
+  let answer = step()
+  case runs > 1 {
+    True -> repeat(runs - 1, step)
+    False -> answer
+  }
+}
 `
 
 const ffiSource = `-module(advent_runtime_ffi).
 
--export([read_stdin/0, get_env/1, format_answer/1, print_error/1, exit/1, monotonic_us/0, emit_timing/2]).
+-export([read_stdin/0, get_env/1, format_answer/1, print_error/1, exit/1, monotonic_ns/0, emit_timing/2]).
 
 read_stdin() ->
     ok = io:setopts(standard_io, [binary]),
@@ -162,8 +178,8 @@ print_error(Message) ->
 exit(Code) ->
     erlang:halt(Code, [{flush, true}]).
 
-monotonic_us() ->
-    erlang:monotonic_time(microsecond).
+monotonic_ns() ->
+    erlang:monotonic_time(nanosecond).
 
 emit_timing(ParseNs, SolveNs) ->
     case os:getenv("ADVENT_TIME") of
@@ -428,7 +444,11 @@ type prepared struct {
 func (p *prepared) RunPart(ctx context.Context, part int, input []byte, out lang.RunOptions) (lang.RunResult, error) {
 	cmd := exec.CommandContext(ctx, p.command, "run", "--no-print-progress", "-m", p.module)
 	cmd.Dir = p.root
-	cmd.Env = append(os.Environ(), "ADVENT_PART="+strconv.Itoa(part), "ADVENT_TIME=1")
+	cmd.Env = append(os.Environ(),
+		"ADVENT_PART="+strconv.Itoa(part),
+		"ADVENT_TIME=1",
+		"ADVENT_RUNS="+strconv.Itoa(lang.RunsOrDefault(out.Runs)),
+	)
 	return lang.Exec(cmd, input, out)
 }
 
