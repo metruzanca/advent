@@ -246,5 +246,5 @@ func init() {
 	runCmd.Flags().BoolVar(&runExample, "example", false, "run the example input instead of the puzzle input")
 	runCmd.Flags().BoolVarP(&runWatch, "watch", "w", false, "watch the language source folders and rerun on changes")
 	runCmd.Flags().BoolVar(&runSave, "save", false, "save successful part results to advent.toml (example answers with --example, timings with --time)")
-	runCmd.Flags().BoolVar(&runTime, "time", false, "show parse and part timings")
+	runCmd.Flags().BoolVar(&runTime, "time", false, "show parse and part timings averaged over 5 runs with the slowest dropped")
 }
