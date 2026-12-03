@@ -9,7 +9,7 @@ A language agnostic Advent of Code runner and generator for Go, Gleam, JavaScrip
 - Shared input files and automatic fetching from AoC if `AOC_COOKIE` env var is set
 - Both parts as functions with optional `parse` function to handle input transformation shared across parts
 - Watch mode via `--watch` for fast iteration
-- Run against example files with `--example` to help with troubleshooting
+- Run part-specific examples from `examples.toml` with `--example` to help with troubleshooting
 - Save results with `--save` to enable TDD-like refactoring of solutions, and with `--example` to lock in example answers
 - View function timings with `--time` for all 3 functions; each part runs 5 times and reports the mean with the slowest run dropped (if `--save` is also present, timing will be saved as well)
 - Solution logs stream to the terminal from any language, while `--save` still stores only the final answer
@@ -102,32 +102,38 @@ Python files live in `python/aoc<year>/day<dd>.py` and are imported as `aoc<year
 
 ## Example inputs
 
-A day can use a single example in `inputs/<year>/<dd>.example.txt`, or several examples in `inputs/<year>/<dd>.examples.toml`:
+Examples live in `inputs/<year>/<dd>.examples.toml`. `advent new` creates the file with separate part tables:
 
 ```toml
+[part1]
 examples = [
   "one-line example",
-  { input = """
+  """
 multi
 line
-""", part1 = '6', part2 = '9' },
+""",
 ]
+answers = ["6", "9"]
+
+[part2]
+examples = ["example for part 2"]
+answers = ["10"]
 ```
 
-Each TOML entry runs in order after a non-empty plain example file. Entries can be plain strings when you do not need expected answers, or tables with `input`, `part1`, and `part2`. The file name and 1-based index label each run, so `--example` output stays unambiguous.
+Part 1 examples run only against part 1, then part 2 examples run only against part 2. `examples` and `answers` are parallel arrays, so the answer at each position belongs to the example at the same position. An empty answer skips the assertion for that example. Runs are labeled with the file, part, and 1-based index.
 
-`advent run --example --save` writes answers for the plain example to `advent.toml` (`example1` and `example2`) and answers for `examples.toml` entries back into that TOML file. Comments in `examples.toml` are not preserved when the file is rewritten.
+`advent run --example --save` writes successful answers back into `examples.toml`. Comments in that file are not preserved when it is rewritten.
 
 ## Saved results
 
-`--save` stores answers in `advent.toml`, and every language shares them:
+`--save` stores puzzle answers in `advent.toml`, and every language shares them:
 
 ```toml
 [results.2024]
-1 = { part1 = '123', part2 = '456', example1 = '6', example2 = '9' }
+1 = { part1 = '123', part2 = '456' }
 ```
 
-Running `advent run --example --save` fills `example1` and `example2` for the plain example file, which later `--example` runs compare against. Answers for `examples.toml` entries stay in that file instead of `advent.toml`. Timings saved with `--time` stay per language:
+Example answers stay in `examples.toml`. Timings saved with `--time` stay per language:
 
 ```toml
 [timings.2024.go]
@@ -194,4 +200,4 @@ https://adventofcode.com/<year>/day/<day>/input
 
 Set `AOC_SESSION` to your AoC `session` cookie.
 
-Example files can be committed. Puzzle inputs should not be committed.
+`examples.toml` files can be committed. Puzzle inputs should not be committed.

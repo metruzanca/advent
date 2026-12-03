@@ -466,7 +466,17 @@ cd "$(mktemp -d)"
 /tmp/advent init mylang
 /tmp/advent new --year 2024 --day 1
 # Edit the generated solution so part 1 and part 2 return something.
-printf '1\n2\n3\n' > inputs/2024/01.example.txt
+cat > inputs/2024/01.examples.toml <<'EOF'
+[part1]
+examples = [
+  """
+1
+2
+3
+""",
+]
+answers = [""]
+EOF
 /tmp/advent run --year 2024 --day 1 --example --time
 /tmp/advent run --year 2024 --day 1 --example --lang mylang
 /tmp/advent run --year 2024 --day 1 --save
@@ -481,7 +491,7 @@ Check that:
 - `init` with several installed runtimes shows their versions and stores the
   selection as `[<lang>] cmd` in `advent.toml`.
 - `new` prints `wrote` once and `kept` on the second run.
-- `--example` reads `inputs/<year>/<day>.example.txt` and, when present, `inputs/<year>/<day>.examples.toml`.
+- `--example` reads `inputs/<year>/<day>.examples.toml`.
 - `--time` shows one parse line (only if `Parse` exists) and per-part times averaged over the five runs.
 - `--save` writes results to `advent.toml` and the next run prints a match.
 - `--watch` reruns on solution edits and does not loop on build output.
