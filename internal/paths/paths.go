@@ -39,12 +39,8 @@ func (p Paths) InputFile(year, day int) string {
 	return filepath.Join(p.YearInputsDir(year), fmt.Sprintf("%02d.txt", day))
 }
 
-func (p Paths) ExampleFile(year, day int) string {
-	return filepath.Join(p.YearInputsDir(year), fmt.Sprintf("%02d.example.txt", day))
-}
-
-// ExamplesFile is the optional file that holds multiple example inputs for a
-// day. Each entry in its examples array is a complete input.
+// ExamplesFile holds the example inputs and answers for a day, split into
+// part 1 and part 2 tables.
 func (p Paths) ExamplesFile(year, day int) string {
 	return filepath.Join(p.YearInputsDir(year), fmt.Sprintf("%02d.examples.toml", day))
 }

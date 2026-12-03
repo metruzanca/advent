@@ -21,23 +21,19 @@ const FileName = "advent.toml"
 // DayResult holds the saved answers for one day. Results are shared by every
 // language, so there is no language dimension here.
 type DayResult struct {
-	Part1    string `toml:"part1,omitempty"`
-	Part2    string `toml:"part2,omitempty"`
-	Example1 string `toml:"example1,omitempty"`
-	Example2 string `toml:"example2,omitempty"`
+	Part1 string `toml:"part1,omitempty"`
+	Part2 string `toml:"part2,omitempty"`
 }
 
 // MarshalTOML keeps each day's result on one compact line, matching the
 // gladvent style:
 //
-//	1 = { part1 = '123', part2 = '456', example1 = '6' }
+//	1 = { part1 = '123', part2 = '456' }
 func (d DayResult) MarshalTOML() ([]byte, error) {
 	var parts []string
 	for _, field := range []struct{ key, value string }{
 		{"part1", d.Part1},
 		{"part2", d.Part2},
-		{"example1", d.Example1},
-		{"example2", d.Example2},
 	} {
 		if err := appendString(&parts, field.key, field.value); err != nil {
 			return nil, err
@@ -295,20 +291,15 @@ func decodeSavedDay(value any) (DayResult, DayTiming, error) {
 	var timing DayTiming
 	for key, raw := range table {
 		switch key {
-		case "part1", "part2", "example1", "example2":
+		case "part1", "part2":
 			text, err := savedString(key, raw)
 			if err != nil {
 				return DayResult{}, DayTiming{}, err
 			}
-			switch key {
-			case "part1":
+			if key == "part1" {
 				result.Part1 = text
-			case "part2":
+			} else {
 				result.Part2 = text
-			case "example1":
-				result.Example1 = text
-			case "example2":
-				result.Example2 = text
 			}
 		case "parse_ns", "part1_ns", "part2_ns":
 			number, err := savedInt(key, raw)
@@ -364,12 +355,6 @@ func mergeResult(results map[string]map[string]DayResult, year, day string, add 
 	}
 	if existing.Part2 == "" {
 		existing.Part2 = add.Part2
-	}
-	if existing.Example1 == "" {
-		existing.Example1 = add.Example1
-	}
-	if existing.Example2 == "" {
-		existing.Example2 = add.Example2
 	}
 	results[year][day] = existing
 }
@@ -585,20 +570,6 @@ func (c *Config) SetResult(year, day, part int, answer string) {
 	})
 }
 
-// SetExampleResult stores one part's example answer for a year and day.
-func (c *Config) SetExampleResult(year, day, part int, answer string) {
-	if part != 1 && part != 2 {
-		return
-	}
-	c.updateResult(year, day, func(result *DayResult) {
-		if part == 1 {
-			result.Example1 = answer
-		} else {
-			result.Example2 = answer
-		}
-	})
-}
-
 // SetTiming stores one part's runtime for a language.
 func (c *Config) SetTiming(year int, lang string, day, part int, duration time.Duration) {
 	if part != 1 && part != 2 {
@@ -641,17 +612,6 @@ func partAnswer(result DayResult, part int) (string, bool) {
 	}
 }
 
-func exampleAnswer(result DayResult, part int) (string, bool) {
-	switch part {
-	case 1:
-		return result.Example1, result.Example1 != ""
-	case 2:
-		return result.Example2, result.Example2 != ""
-	default:
-		return "", false
-	}
-}
-
 // Result returns one part's saved answer.
 func (c Config) Result(year, day, part int) (string, bool) {
 	result, ok := c.dayResult(year, day)
@@ -659,15 +619,6 @@ func (c Config) Result(year, day, part int) (string, bool) {
 		return "", false
 	}
 	return partAnswer(result, part)
-}
-
-// ExampleResult returns one part's saved example answer.
-func (c Config) ExampleResult(year, day, part int) (string, bool) {
-	result, ok := c.dayResult(year, day)
-	if !ok {
-		return "", false
-	}
-	return exampleAnswer(result, part)
 }
 
 func (c Config) dayTiming(year int, lang string, day int) (DayTiming, bool) {

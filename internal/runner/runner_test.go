@@ -105,8 +105,14 @@ func TestEnsureExample(t *testing.T) {
 	p := paths.New(root)
 	r := &Runner{Root: root, Paths: p, Out: io.Discard, Err: io.Discard}
 	r.ensureExample(day.Target{Year: 2024, Day: 1})
-	if _, err := os.Stat(p.ExampleFile(2024, 1)); err != nil {
+	data, err := os.ReadFile(p.ExamplesFile(2024, 1))
+	if err != nil {
 		t.Fatal(err)
+	}
+	for _, want := range []string{"[part1]", "[part2]", "your-example-here", "your-example-answer-here"} {
+		if !strings.Contains(string(data), want) {
+			t.Fatalf("expected %q in seed:\n%s", want, data)
+		}
 	}
 }
 
@@ -659,12 +665,10 @@ func TestRunTimingComparisons(t *testing.T) {
 func TestRunShowsSavedExampleAssertions(t *testing.T) {
 	root := t.TempDir()
 	p := paths.New(root)
-	if err := os.MkdirAll(filepath.Dir(p.ExampleFile(2024, 1)), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(p.ExampleFile(2024, 1), []byte("example input\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeExamplesTOML(t, p, 2024, 1, `[part1]
+examples = ["example one", "example two"]
+answers = ["11", "99"]
+`)
 	adapter := &fakeAdapter{name: "go", outputs: map[int]string{1: "11", 2: "22"}}
 	var out bytes.Buffer
 	r := &Runner{
@@ -673,7 +677,6 @@ func TestRunShowsSavedExampleAssertions(t *testing.T) {
 		Adapters: map[string]lang.Adapter{"go": adapter},
 		Out:      &out,
 		Err:      io.Discard,
-		Expected: map[string]map[int]string{"go": {1: "11", 2: "99"}},
 	}
 	if _, err := r.Run(context.Background(), day.Target{Year: 2024, Day: 1}, []string{"go"}, true); err != nil {
 		t.Fatal(err)
@@ -682,11 +685,14 @@ func TestRunShowsSavedExampleAssertions(t *testing.T) {
 	if !strings.Contains(output, "saved 11 == 11 (match)") {
 		t.Fatalf("missing example match assertion:\n%s", output)
 	}
-	if !strings.Contains(output, "saved 99 != 22 (mismatch)") {
+	if !strings.Contains(output, "saved 99 != 11 (mismatch)") {
 		t.Fatalf("missing example mismatch assertion:\n%s", output)
 	}
-	if !strings.Contains(output, "2024 day 01 (example: 01.example.txt)") {
+	if !strings.Contains(output, "2024 day 01 (example: 01.examples.toml part 1 #1)") {
 		t.Fatalf("missing example header:\n%s", output)
+	}
+	if strings.Contains(output, "part 2") {
+		t.Fatalf("part 1 example should not run part 2:\n%s", output)
 	}
 }
 

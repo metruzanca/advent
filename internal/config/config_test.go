@@ -204,42 +204,6 @@ func TestResultsRoundTrip(t *testing.T) {
 	}
 }
 
-func TestExampleResultsRoundTrip(t *testing.T) {
-	root := t.TempDir()
-	cfg := New()
-	cfg.SetResult(2024, 1, 1, "123")
-	cfg.SetExampleResult(2024, 1, 1, "6")
-	cfg.SetExampleResult(2024, 1, 2, "9")
-	if err := Save(root, cfg); err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(filepath.Join(root, FileName))
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := string(data)
-	if want := "1 = { part1 = '123', example1 = '6', example2 = '9' }"; !strings.Contains(text, want) {
-		t.Fatalf("expected %q in:\n%s", want, text)
-	}
-
-	loaded, err := Load(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, ok := loaded.ExampleResult(2024, 1, 1); !ok || got != "6" {
-		t.Fatalf("example 1: got %q, %v", got, ok)
-	}
-	if got, ok := loaded.ExampleResult(2024, 1, 2); !ok || got != "9" {
-		t.Fatalf("example 2: got %q, %v", got, ok)
-	}
-	if got, ok := loaded.Result(2024, 1, 1); !ok || got != "123" {
-		t.Fatalf("part 1: got %q, %v", got, ok)
-	}
-	if _, ok := loaded.Result(2024, 1, 2); ok {
-		t.Fatal("example answers must not be saved as part answers")
-	}
-}
-
 func TestTimingRoundTrip(t *testing.T) {
 	root := t.TempDir()
 	cfg := New()

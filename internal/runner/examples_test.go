@@ -14,17 +14,6 @@ import (
 	"github.com/metruzanca/advent/internal/paths"
 )
 
-func writeExampleFile(t *testing.T, p paths.Paths, year, day int, body string) {
-	t.Helper()
-	path := p.ExampleFile(year, day)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func writeExamplesTOML(t *testing.T, p paths.Paths, year, day int, body string) {
 	t.Helper()
 	path := p.ExamplesFile(year, day)
@@ -36,88 +25,74 @@ func writeExamplesTOML(t *testing.T, p paths.Paths, year, day int, body string) 
 	}
 }
 
-func TestExampleInputsPlainAndTOML(t *testing.T) {
+func TestExampleInputsPartTables(t *testing.T) {
 	root := t.TempDir()
 	p := paths.New(root)
-	writeExampleFile(t, p, 2024, 1, "plain\n")
-	writeExamplesTOML(t, p, 2024, 1, `examples = [
+	writeExamplesTOML(t, p, 2024, 1, `[part1]
+examples = [
   "one",
-  { input = """
+  """
 multi
 line
-""", part1 = "6", part2 = "9" },
-]`)
+""",
+]
+answers = ["6", "9"]
+
+[part2]
+examples = ["two"]
+answers = ["10"]
+`)
 	r := &Runner{Root: root, Paths: p, Err: io.Discard}
 	inputs, err := r.exampleInputs(day.Target{Year: 2024, Day: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []struct {
-		index int
-		label string
-		data  string
+		part   int
+		index  int
+		label  string
+		data   string
+		answer string
 	}{
-		{0, "01.example.txt", "plain"},
-		{1, "01.examples.toml #1", "one"},
-		{2, "01.examples.toml #2", "multi\nline"},
+		{1, 1, "01.examples.toml part 1 #1", "one", "6"},
+		{1, 2, "01.examples.toml part 1 #2", "multi\nline", "9"},
+		{2, 1, "01.examples.toml part 2 #1", "two", "10"},
 	}
 	if len(inputs) != len(want) {
 		t.Fatalf("got %d inputs, want %d", len(inputs), len(want))
 	}
 	for i, expected := range want {
-		if inputs[i].Index != expected.index || inputs[i].Label != expected.label || string(inputs[i].Data) != expected.data {
-			t.Fatalf("input %d: got %+v, want %+v", i, inputs[i], expected)
+		got := inputs[i]
+		if got.Part != expected.part || got.Index != expected.index || got.Label != expected.label ||
+			string(got.Data) != expected.data || got.Answer != expected.answer {
+			t.Fatalf("input %d: got %+v, want %+v", i, got, expected)
 		}
-	}
-	if got := inputs[2].Expected; got[1] != "6" || got[2] != "9" {
-		t.Fatalf("unexpected expected answers: %+v", got)
-	}
-	if len(inputs[1].Expected) != 0 {
-		t.Fatalf("string entry should have no answers: %+v", inputs[1].Expected)
-	}
-}
-
-func TestExampleInputsSkipsEmptyPlainWhenTOMLExists(t *testing.T) {
-	root := t.TempDir()
-	p := paths.New(root)
-	writeExampleFile(t, p, 2024, 1, "")
-	writeExamplesTOML(t, p, 2024, 1, `examples = ["one"]`)
-	var errOut bytes.Buffer
-	r := &Runner{Root: root, Paths: p, Err: &errOut}
-	inputs, err := r.exampleInputs(day.Target{Year: 2024, Day: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(inputs) != 1 || inputs[0].Index != 1 || string(inputs[0].Data) != "one" {
-		t.Fatalf("unexpected inputs: %+v", inputs)
-	}
-	if !strings.Contains(errOut.String(), "skipping empty example input") {
-		t.Fatalf("missing warning: %s", errOut.String())
 	}
 }
 
 func TestExampleInputsErrors(t *testing.T) {
 	tests := []struct {
-		name  string
-		plain *string
-		toml  *string
-		want  string
+		name string
+		body *string
+		want string
 	}{
-		{name: "missing files", want: "example input file does not exist"},
-		{name: "empty plain", plain: ptrString(""), want: "example input is empty"},
-		{name: "empty array", toml: ptrString(`examples = []`), want: "examples array is empty"},
-		{name: "empty entry", toml: ptrString(`examples = ["ok", ""]`), want: "examples[2] is empty"},
-		{name: "wrong type", toml: ptrString(`examples = "nope"`), want: "parse"},
+		{name: "missing file", want: "does not exist"},
+		{name: "empty file", body: ptrString(""), want: "no part1 or part2"},
+		{name: "unknown table", body: ptrString("[part3]\nexamples = []\nanswers = []\n"), want: "unknown table"},
+		{name: "missing answers", body: ptrString("[part1]\nexamples = [\"x\"]\n"), want: "answers is required"},
+		{name: "missing examples", body: ptrString("[part1]\nanswers = [\"x\"]\n"), want: "examples is required"},
+		{name: "length mismatch", body: ptrString("[part1]\nexamples = [\"x\", \"y\"]\nanswers = [\"1\"]\n"), want: "same length"},
+		{name: "empty example", body: ptrString("[part1]\nexamples = [\"\"]\nanswers = [\"1\"]\n"), want: "is empty"},
+		{name: "unknown key", body: ptrString("[part1]\nexamples = []\nanswers = []\nextra = 1\n"), want: "unknown key"},
+		{name: "no examples", body: ptrString("[part1]\nexamples = []\nanswers = []\n"), want: "no examples found"},
+		{name: "wrong type", body: ptrString("[part1]\nexamples = \"x\"\nanswers = []\n"), want: "must be an array of strings"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
 			p := paths.New(root)
-			if test.plain != nil {
-				writeExampleFile(t, p, 2024, 1, *test.plain)
-			}
-			if test.toml != nil {
-				writeExamplesTOML(t, p, 2024, 1, *test.toml)
+			if test.body != nil {
+				writeExamplesTOML(t, p, 2024, 1, *test.body)
 			}
 			r := &Runner{Root: root, Paths: p, Err: io.Discard}
 			if _, err := r.exampleInputs(day.Target{Year: 2024, Day: 1}); err == nil || !strings.Contains(err.Error(), test.want) {
@@ -129,11 +104,17 @@ func TestExampleInputsErrors(t *testing.T) {
 
 func ptrString(value string) *string { return &value }
 
-func TestRunRunsEveryExampleInOrder(t *testing.T) {
+func TestRunRunsExamplesInPartOrder(t *testing.T) {
 	root := t.TempDir()
 	p := paths.New(root)
-	writeExampleFile(t, p, 2024, 1, "plain\n")
-	writeExamplesTOML(t, p, 2024, 1, `examples = ["first", { input = "second", part1 = "11" }]`)
+	writeExamplesTOML(t, p, 2024, 1, `[part1]
+examples = ["first", "second"]
+answers = ["11", "11"]
+
+[part2]
+examples = ["third"]
+answers = ["22"]
+`)
 	received := make(map[int][]byte)
 	adapter := &fakeAdapter{name: "go", outputs: map[int]string{1: "11", 2: "22"}, received: received}
 	var out bytes.Buffer
@@ -151,19 +132,19 @@ func TestRunRunsEveryExampleInOrder(t *testing.T) {
 	if len(report.Examples) != 3 {
 		t.Fatalf("got %d example reports, want 3", len(report.Examples))
 	}
-	for i, index := range []int{0, 1, 2} {
-		if report.Examples[i].Index != index {
-			t.Fatalf("example %d index: got %d, want %d", i, report.Examples[i].Index, index)
+	wantParts := []int{1, 1, 2}
+	wantIndexes := []int{1, 2, 1}
+	for i := range report.Examples {
+		if report.Examples[i].Part != wantParts[i] || report.Examples[i].Index != wantIndexes[i] {
+			t.Fatalf("example %d: got part %d index %d, want part %d index %d", i,
+				report.Examples[i].Part, report.Examples[i].Index, wantParts[i], wantIndexes[i])
 		}
-	}
-	if got := string(received[1]); got != "second" {
-		t.Fatalf("last input: got %q, want second", got)
 	}
 	output := out.String()
 	headers := []string{
-		"2024 day 01 (example: 01.example.txt)",
-		"2024 day 01 (example: 01.examples.toml #1)",
-		"2024 day 01 (example: 01.examples.toml #2)",
+		"2024 day 01 (example: 01.examples.toml part 1 #1)",
+		"2024 day 01 (example: 01.examples.toml part 1 #2)",
+		"2024 day 01 (example: 01.examples.toml part 2 #1)",
 	}
 	last := -1
 	for _, header := range headers {
@@ -176,25 +157,41 @@ func TestRunRunsEveryExampleInOrder(t *testing.T) {
 		}
 		last = position
 	}
-	if strings.Count(output, "saved 11 == 11 (match)") != 1 {
-		t.Fatalf("expected exactly one indexed assertion:\n%s", output)
+	if strings.Count(output, "part 1: 11") != 2 {
+		t.Fatalf("expected two part 1 runs:\n%s", output)
+	}
+	if strings.Count(output, "part 2: 22") != 1 || strings.Count(output, "part 2:") != 1 {
+		t.Fatalf("expected one part 2 run:\n%s", output)
+	}
+	if got := string(received[1]); got != "second" {
+		t.Fatalf("last part 1 input: got %q, want second", got)
+	}
+	if got := string(received[2]); got != "third" {
+		t.Fatalf("last part 2 input: got %q, want third", got)
 	}
 }
 
 func TestUpdateExampleAnswers(t *testing.T) {
 	root := t.TempDir()
 	p := paths.New(root)
-	writeExamplesTOML(t, p, 2024, 1, `examples = [
+	writeExamplesTOML(t, p, 2024, 1, `[part1]
+examples = [
   "one",
-  { input = """
+  """
 multi
 line
-""", part2 = "old" },
-]`)
+""",
+]
+answers = ["", ""]
+
+[part2]
+examples = ["two"]
+answers = ["old"]
+`)
 	path := p.ExamplesFile(2024, 1)
-	err := UpdateExampleAnswers(path, map[int]ExampleAnswers{
-		1: {Part1: "6", Part2: "9"},
-		2: {Part2: "new"},
+	err := UpdateExampleAnswers(path, map[int]map[int]string{
+		1: {1: "6", 2: "9"},
+		2: {1: "new"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -204,37 +201,59 @@ line
 		t.Fatal(err)
 	}
 	text := string(data)
-	for _, want := range []string{"part1 = '6'", "part2 = '9'", "part2 = 'new'", "'''\nmulti\nline\n'''"} {
+	for _, want := range []string{"'''\nmulti\nline\n'''", "answers = [\n  '6',\n  '9',\n]", "answers = [\n  'new',\n]"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("expected %q in:\n%s", want, text)
 		}
 	}
-	entries, err := parseExamples(data)
+	doc, err := parseExampleDocument(data)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 2 {
-		t.Fatalf("got %d entries, want 2", len(entries))
+	if doc.Part1 == nil || doc.Part2 == nil {
+		t.Fatalf("missing parts: %+v", doc)
 	}
-	if entries[0].Part1 != "6" || entries[0].Part2 != "9" {
-		t.Fatalf("unexpected first entry: %+v", entries[0])
+	if len(doc.Part1.Answers) != 2 || doc.Part1.Answers[0] != "6" || doc.Part1.Answers[1] != "9" {
+		t.Fatalf("unexpected part 1 answers: %+v", doc.Part1.Answers)
 	}
-	if entries[1].Input != "multi\nline\n" || entries[1].Part2 != "new" {
-		t.Fatalf("unexpected second entry: %+v", entries[1])
+	if len(doc.Part2.Answers) != 1 || doc.Part2.Answers[0] != "new" {
+		t.Fatalf("unexpected part 2 answers: %+v", doc.Part2.Answers)
 	}
 }
 
-func TestEnsureExampleUsesTOMLWithoutCreatingPlain(t *testing.T) {
+func TestScaffoldRecreatesMissingExamples(t *testing.T) {
 	root := t.TempDir()
 	p := paths.New(root)
-	writeExamplesTOML(t, p, 2024, 1, `examples = ["one"]`)
 	var out bytes.Buffer
-	r := &Runner{Root: root, Paths: p, Out: &out, Err: io.Discard}
-	r.ensureExample(day.Target{Year: 2024, Day: 1})
-	if _, err := os.Stat(p.ExampleFile(2024, 1)); !os.IsNotExist(err) {
-		t.Fatalf("plain example should not be created, stat err = %v", err)
+	r := &Runner{
+		Root:     root,
+		Paths:    p,
+		Adapters: map[string]lang.Adapter{"go": &fakeAdapter{name: "go"}},
+		Out:      &out,
+		Err:      io.Discard,
 	}
-	if !strings.Contains(out.String(), "01.examples.toml") {
-		t.Fatalf("missing examples.toml status:\n%s", out.String())
+	target := day.Target{Year: 2024, Day: 1}
+	if err := r.Scaffold(context.Background(), target, []string{"go"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(p.ExamplesFile(2024, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(p.ExamplesFile(2024, 1)); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := r.Scaffold(context.Background(), target, []string{"go"}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(p.ExamplesFile(2024, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "your-example-here") {
+		t.Fatalf("missing seed after recreation:\n%s", data)
+	}
+	if !strings.Contains(out.String(), "created") {
+		t.Fatalf("missing created status:\n%s", out.String())
 	}
 }

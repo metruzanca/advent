@@ -51,9 +51,7 @@ var runCmd = &cobra.Command{
 		u := commandUI(cmd)
 		r := newRunner(root, cfg, u)
 		r.ShowTiming = runTime
-		if runExample {
-			r.Expected = savedExampleExpectations(cfg, target, langs)
-		} else {
+		if !runExample {
 			r.Expected = savedExpectations(cfg, target, langs)
 			if runTime {
 				r.ExpectedTiming = savedTimingExpectations(cfg, target, langs)
@@ -64,7 +62,12 @@ var runCmd = &cobra.Command{
 			if !runSave {
 				return runErr
 			}
-			saveErr := saveResults(root, cfg, target, report, u, runTime, runExample)
+			var saveErr error
+			if runExample {
+				saveErr = saveExampleResults(root, target, report, u)
+			} else {
+				saveErr = saveResults(root, cfg, target, report, u, runTime)
+			}
 			return errors.Join(runErr, saveErr)
 		}
 
@@ -75,10 +78,7 @@ var runCmd = &cobra.Command{
 		p := paths.New(root)
 		inputPaths := []string{p.InputFile(target.Year, target.Day)}
 		if runExample {
-			inputPaths = []string{
-				p.ExampleFile(target.Year, target.Day),
-				p.ExamplesFile(target.Year, target.Day),
-			}
+			inputPaths = []string{p.ExamplesFile(target.Year, target.Day)}
 		}
 		var targets []watch.Target
 		for _, name := range langs {
@@ -120,12 +120,6 @@ var runCmd = &cobra.Command{
 func savedExpectations(cfg config.Config, target day.Target, langs []string) map[string]map[int]string {
 	return sharedExpectations(langs, func(part int) (string, bool) {
 		return cfg.Result(target.Year, target.Day, part)
-	})
-}
-
-func savedExampleExpectations(cfg config.Config, target day.Target, langs []string) map[string]map[int]string {
-	return sharedExpectations(langs, func(part int) (string, bool) {
-		return cfg.ExampleResult(target.Year, target.Day, part)
 	})
 }
 
@@ -173,10 +167,7 @@ func savedTimingExpectations(cfg config.Config, target day.Target, langs []strin
 	return out
 }
 
-func saveResults(root string, cfg config.Config, target day.Target, report runner.Report, u *ui.UI, saveTiming, example bool) error {
-	if example {
-		return saveExampleResults(root, cfg, target, report, u)
-	}
+func saveResults(root string, cfg config.Config, target day.Target, report runner.Report, u *ui.UI, saveTiming bool) error {
 	langs := make([]string, 0, len(report.Results))
 	for lang := range report.Results {
 		langs = append(langs, lang)
@@ -248,49 +239,25 @@ func saveResults(root string, cfg config.Config, target day.Target, report runne
 	return nil
 }
 
-func saveExampleResults(root string, cfg config.Config, target day.Target, report runner.Report, u *ui.UI) error {
-	examples := report.Examples
-	if len(examples) == 0 && len(report.Results) > 0 {
-		// Keep older callers, and any run that only produced aggregate
-		// results, saving as the plain example.
-		examples = []runner.ExampleReport{{
-			Index:   0,
-			Label:   "example",
-			Results: report.Results,
-			Timings: report.Timings,
-		}}
-	}
+func saveExampleResults(root string, target day.Target, report runner.Report, u *ui.UI) error {
 	saved := make(map[string][]string)
-	fileAnswers := make(map[int]runner.ExampleAnswers)
-	savedPlain := false
-	for _, example := range examples {
+	answers := make(map[int]map[int]string)
+	for _, example := range report.Examples {
 		langs := make([]string, 0, len(example.Results))
 		for lang := range example.Results {
 			langs = append(langs, lang)
 		}
 		sort.Strings(langs)
 		for _, lang := range langs {
-			parts := example.Results[lang]
-			for _, part := range []int{1, 2} {
-				answer, ok := parts[part]
-				if !ok {
-					continue
-				}
-				if example.Index == 0 {
-					cfg.SetExampleResult(target.Year, target.Day, part, answer)
-					saved[lang] = append(saved[lang], fmt.Sprintf("example part %d", part))
-					savedPlain = true
-					continue
-				}
-				answers := fileAnswers[example.Index]
-				if part == 1 {
-					answers.Part1 = answer
-				} else {
-					answers.Part2 = answer
-				}
-				fileAnswers[example.Index] = answers
-				saved[lang] = append(saved[lang], fmt.Sprintf("%s part %d", example.Label, part))
+			answer, ok := example.Results[lang][example.Part]
+			if !ok {
+				continue
 			}
+			if answers[example.Part] == nil {
+				answers[example.Part] = make(map[int]string)
+			}
+			answers[example.Part][example.Index] = answer
+			saved[lang] = append(saved[lang], example.Label)
 		}
 	}
 
@@ -315,23 +282,15 @@ func saveExampleResults(root string, cfg config.Config, target day.Target, repor
 		fmt.Fprintln(u.Err, u.StyleErr(ui.Warning, "no results to save"))
 		return nil
 	}
-	if savedPlain {
-		if err := config.Save(root, cfg); err != nil {
-			return fmt.Errorf("save results: %w", err)
-		}
-		fmt.Fprintf(u.Out, "%s %s\n", u.StyleOut(ui.Success, "saved results to"), config.FileName)
+	path := paths.New(root).ExamplesFile(target.Year, target.Day)
+	if err := runner.UpdateExampleAnswers(path, answers); err != nil {
+		return fmt.Errorf("save example answers: %w", err)
 	}
-	if len(fileAnswers) > 0 {
-		path := paths.New(root).ExamplesFile(target.Year, target.Day)
-		if err := runner.UpdateExampleAnswers(path, fileAnswers); err != nil {
-			return fmt.Errorf("save example answers: %w", err)
-		}
-		name := path
-		if rel, err := filepath.Rel(root, path); err == nil {
-			name = rel
-		}
-		fmt.Fprintf(u.Out, "%s %s\n", u.StyleOut(ui.Success, "saved example answers to"), name)
+	name := path
+	if rel, err := filepath.Rel(root, path); err == nil {
+		name = rel
 	}
+	fmt.Fprintf(u.Out, "%s %s\n", u.StyleOut(ui.Success, "saved example answers to"), name)
 	return nil
 }
 
@@ -341,6 +300,6 @@ func init() {
 	runCmd.Flags().IntVar(&runYear, "year", 0, "Advent of Code year (defaults to the current year, UTC-5/EST)")
 	runCmd.Flags().BoolVar(&runExample, "example", false, "run the example input instead of the puzzle input")
 	runCmd.Flags().BoolVarP(&runWatch, "watch", "w", false, "watch the language source folders and rerun on changes")
-	runCmd.Flags().BoolVar(&runSave, "save", false, "save successful part results to advent.toml (example answers with --example, timings with --time)")
+	runCmd.Flags().BoolVar(&runSave, "save", false, "save successful part results to advent.toml (example answers to examples.toml, timings with --time)")
 	runCmd.Flags().BoolVar(&runTime, "time", false, "show parse and part timings averaged over 5 runs with the slowest dropped")
 }

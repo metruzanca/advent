@@ -55,6 +55,7 @@ type Report struct {
 
 // ExampleReport contains the successful part results for one example input.
 type ExampleReport struct {
+	Part    int
 	Index   int
 	Label   string
 	Results map[string]map[int]string
@@ -170,33 +171,17 @@ func (r *Runner) ensureInput(ctx context.Context, target day.Target) {
 }
 
 func (r *Runner) ensureExample(target day.Target) {
-	plainPath := r.Paths.ExampleFile(target.Year, target.Day)
-	tomlPath := r.Paths.ExamplesFile(target.Year, target.Day)
-
-	tomlExists := false
-	if _, err := os.Stat(tomlPath); err == nil {
-		tomlExists = true
-		r.row(r.Out, "example", ui.Bold, "using", ui.Dim, r.rel(tomlPath))
-	} else if !os.IsNotExist(err) {
-		fmt.Fprintf(r.Err, "%s stat %s: %v\n", r.styleErr(ui.Warning, "warning:"), r.rel(tomlPath), err)
+	path := r.Paths.ExamplesFile(target.Year, target.Day)
+	created, err := fsutil.WriteIfMissing(path, []byte(defaultExamplesTOML), 0o644)
+	if err != nil {
+		fmt.Fprintf(r.Err, "%s create %s: %v\n", r.styleErr(ui.Warning, "warning:"), r.rel(path), err)
 		return
 	}
-
-	if _, err := os.Stat(plainPath); err == nil {
-		r.row(r.Out, "example", ui.Bold, "using", ui.Dim, r.rel(plainPath))
-		return
-	} else if !os.IsNotExist(err) {
-		fmt.Fprintf(r.Err, "%s stat %s: %v\n", r.styleErr(ui.Warning, "warning:"), r.rel(plainPath), err)
+	if created {
+		r.row(r.Out, "example", ui.Bold, "created", ui.Success, r.rel(path))
 		return
 	}
-	if tomlExists {
-		return
-	}
-	if err := fsutil.WriteAtomic(plainPath, nil, 0o644); err != nil {
-		fmt.Fprintf(r.Err, "%s create %s: %v\n", r.styleErr(ui.Warning, "warning:"), r.rel(plainPath), err)
-		return
-	}
-	r.row(r.Out, "example", ui.Bold, "created", ui.Success, r.rel(plainPath))
+	r.row(r.Out, "example", ui.Bold, "using", ui.Dim, r.rel(path))
 }
 
 func (r *Runner) Run(ctx context.Context, target day.Target, langs []string, example bool) (Report, error) {
@@ -215,9 +200,10 @@ func (r *Runner) Run(ctx context.Context, target day.Target, langs []string, exa
 				return report, ctx.Err()
 			}
 			header := fmt.Sprintf("%s (example: %s)", target.String(), input.Label)
-			expected := exampleExpectations(langs, r.Expected, input)
-			results, timings, runErr := r.runInput(ctx, target, langs, header, input.Data, expected, nil)
+			expected := exampleExpectations(langs, input)
+			results, timings, runErr := r.runInput(ctx, target, langs, header, input.Data, []int{input.Part}, expected, nil)
 			report.Examples = append(report.Examples, ExampleReport{
+				Part:    input.Part,
 				Index:   input.Index,
 				Label:   input.Label,
 				Results: results,
@@ -243,7 +229,7 @@ func (r *Runner) Run(ctx context.Context, target day.Target, langs []string, exa
 		return report, fmt.Errorf("input is empty: %s\nSet AOC_SESSION and run `advent new --year %d --day %d`, or paste your puzzle input", r.rel(inputPath), target.Year, target.Day)
 	}
 
-	results, timings, err := r.runInput(ctx, target, langs, target.String(), data, r.Expected, r.ExpectedTiming)
+	results, timings, err := r.runInput(ctx, target, langs, target.String(), data, []int{1, 2}, r.Expected, r.ExpectedTiming)
 	report.Results = results
 	report.Timings = timings
 	return report, err
@@ -251,7 +237,7 @@ func (r *Runner) Run(ctx context.Context, target day.Target, langs []string, exa
 
 // runInput runs every language against one complete input and returns their
 // successful part answers.
-func (r *Runner) runInput(ctx context.Context, target day.Target, langs []string, header string, data []byte, expected map[string]map[int]string, expectedTiming map[string]TimingExpectation) (map[string]map[int]string, map[string]map[int]*lang.Timing, error) {
+func (r *Runner) runInput(ctx context.Context, target day.Target, langs []string, header string, data []byte, runParts []int, expected map[string]map[int]string, expectedTiming map[string]TimingExpectation) (map[string]map[int]string, map[string]map[int]*lang.Timing, error) {
 	fmt.Fprintln(r.Out, r.styleOut(ui.Header, header))
 	results := make(map[string]map[int]string)
 	timings := make(map[string]map[int]*lang.Timing)
@@ -275,9 +261,9 @@ func (r *Runner) runInput(ctx context.Context, target day.Target, langs []string
 				timingExpectation = &saved
 			}
 		}
-		parts, partTimings, runErr := r.runLanguage(ctx, adapter, r.Commands[name], target, data, expectedPart, timingExpectation)
-		if len(parts) > 0 {
-			results[name] = parts
+		partResults, partTimings, runErr := r.runLanguage(ctx, adapter, r.Commands[name], target, data, runParts, expectedPart, timingExpectation)
+		if len(partResults) > 0 {
+			results[name] = partResults
 		}
 		if len(partTimings) > 0 {
 			timings[name] = partTimings
@@ -289,7 +275,7 @@ func (r *Runner) runInput(ctx context.Context, target day.Target, langs []string
 	return results, timings, errors.Join(errs...)
 }
 
-func (r *Runner) runLanguage(ctx context.Context, adapter lang.Adapter, command string, target day.Target, input []byte, expected map[int]string, expectedTiming *TimingExpectation) (parts map[int]string, timings map[int]*lang.Timing, err error) {
+func (r *Runner) runLanguage(ctx context.Context, adapter lang.Adapter, command string, target day.Target, input []byte, runParts []int, expected map[int]string, expectedTiming *TimingExpectation) (parts map[int]string, timings map[int]*lang.Timing, err error) {
 	prepared, err := adapter.Prepare(ctx, r.Root, target.Year, target.Day, command)
 	if err != nil {
 		fmt.Fprintf(r.Out, "%s %s\n", r.styleOut(ui.Language, fmt.Sprintf("%-6s", adapter.Name())), r.styleOut(ui.Error, "error"))
@@ -311,7 +297,7 @@ func (r *Runner) runLanguage(ctx context.Context, adapter lang.Adapter, command 
 		runs = lang.DefaultTimingRuns
 	}
 	var failures int
-	for part := 1; part <= 2; part++ {
+	for _, part := range runParts {
 		stdoutLog := newAnswerStream(r.UI, r.Out)
 		stderrLog := newStderrStream(r.UI, r.Err)
 		result, runErr := prepared.RunPart(ctx, part, input, lang.RunOptions{
