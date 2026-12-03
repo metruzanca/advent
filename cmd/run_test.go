@@ -11,6 +11,7 @@ import (
 	"github.com/metruzanca/advent/internal/config"
 	"github.com/metruzanca/advent/internal/day"
 	"github.com/metruzanca/advent/internal/lang"
+	"github.com/metruzanca/advent/internal/paths"
 	"github.com/metruzanca/advent/internal/runner"
 	"github.com/metruzanca/advent/internal/ui"
 )
@@ -259,6 +260,50 @@ func TestSaveExampleResults(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "+ timings") {
 		t.Fatalf("example runs should not report saved timings: %s", out.String())
+	}
+}
+
+func TestSaveExampleResultsWritesExamplesTOML(t *testing.T) {
+	root := t.TempDir()
+	p := paths.New(root)
+	if err := os.MkdirAll(p.YearInputsDir(2024), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p.ExamplesFile(2024, 1), []byte("examples = [\"one\", { input = \"two\" }]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.New()
+	cfg.AddLanguage("go")
+	report := runner.Report{
+		Examples: []runner.ExampleReport{
+			{Index: 1, Label: "01.examples.toml #1", Results: map[string]map[int]string{"go": {1: "6", 2: "9"}}},
+			{Index: 2, Label: "01.examples.toml #2", Results: map[string]map[int]string{"go": {1: "x"}}},
+		},
+	}
+	var out, errOut bytes.Buffer
+	u := ui.New(&out, &errOut, ui.Never)
+	if err := saveResults(root, cfg, day.Target{Year: 2024, Day: 1}, report, u, false, true); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(p.ExamplesFile(2024, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, want := range []string{
+		"part1 = '6'",
+		"part2 = '9'",
+		"part1 = 'x'",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("expected %q in:\n%s", want, text)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, config.FileName)); !os.IsNotExist(err) {
+		t.Fatalf("advent.toml should not be written, stat err = %v", err)
+	}
+	if !strings.Contains(out.String(), "saved example answers to") {
+		t.Fatalf("unexpected stdout: %s", out.String())
 	}
 }
 

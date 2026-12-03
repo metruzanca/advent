@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -72,9 +73,12 @@ var runCmd = &cobra.Command{
 		}
 
 		p := paths.New(root)
-		inputPath := p.InputFile(target.Year, target.Day)
+		inputPaths := []string{p.InputFile(target.Year, target.Day)}
 		if runExample {
-			inputPath = p.ExampleFile(target.Year, target.Day)
+			inputPaths = []string{
+				p.ExampleFile(target.Year, target.Day),
+				p.ExamplesFile(target.Year, target.Day),
+			}
 		}
 		var targets []watch.Target
 		for _, name := range langs {
@@ -86,7 +90,14 @@ var runCmd = &cobra.Command{
 				targets = append(targets, watch.Target{Path: path, Lang: name})
 			}
 		}
-		targets = append(targets, watch.Target{Path: inputPath, Lang: ""})
+		for _, path := range inputPaths {
+			targets = append(targets, watch.Target{Path: path, Lang: ""})
+		}
+		if runExample {
+			// Watch the inputs directory so creating or removing examples.toml
+			// is picked up even when neither example file existed at startup.
+			targets = append(targets, watch.Target{Path: p.YearInputsDir(target.Year), Lang: ""})
+		}
 
 		return watch.Watch(cmd.Context(), targets, 300*time.Millisecond, func(changed []string) error {
 			runLangs := changed
@@ -163,6 +174,9 @@ func savedTimingExpectations(cfg config.Config, target day.Target, langs []strin
 }
 
 func saveResults(root string, cfg config.Config, target day.Target, report runner.Report, u *ui.UI, saveTiming, example bool) error {
+	if example {
+		return saveExampleResults(root, cfg, target, report, u)
+	}
 	langs := make([]string, 0, len(report.Results))
 	for lang := range report.Results {
 		langs = append(langs, lang)
@@ -180,11 +194,6 @@ func saveResults(root string, cfg config.Config, target day.Target, report runne
 			if !ok {
 				continue
 			}
-			if example {
-				cfg.SetExampleResult(target.Year, target.Day, part, answer)
-				saved = append(saved, fmt.Sprintf("example part %d", part))
-				continue
-			}
 			cfg.SetResult(target.Year, target.Day, part, answer)
 			saved = append(saved, fmt.Sprintf("part %d", part))
 			if saveTiming {
@@ -194,7 +203,7 @@ func saveResults(root string, cfg config.Config, target day.Target, report runne
 				}
 			}
 		}
-		if saveTiming && !example && len(saved) > 0 {
+		if saveTiming && len(saved) > 0 {
 			parseTiming, hasParse := time.Duration(0), false
 			for _, part := range []int{1, 2} {
 				if _, ok := parts[part]; !ok {
@@ -236,6 +245,93 @@ func saveResults(root string, cfg config.Config, target day.Target, report runne
 		return fmt.Errorf("save results: %w", err)
 	}
 	fmt.Fprintf(u.Out, "%s %s\n", u.StyleOut(ui.Success, "saved results to"), config.FileName)
+	return nil
+}
+
+func saveExampleResults(root string, cfg config.Config, target day.Target, report runner.Report, u *ui.UI) error {
+	examples := report.Examples
+	if len(examples) == 0 && len(report.Results) > 0 {
+		// Keep older callers, and any run that only produced aggregate
+		// results, saving as the plain example.
+		examples = []runner.ExampleReport{{
+			Index:   0,
+			Label:   "example",
+			Results: report.Results,
+			Timings: report.Timings,
+		}}
+	}
+	saved := make(map[string][]string)
+	fileAnswers := make(map[int]runner.ExampleAnswers)
+	savedPlain := false
+	for _, example := range examples {
+		langs := make([]string, 0, len(example.Results))
+		for lang := range example.Results {
+			langs = append(langs, lang)
+		}
+		sort.Strings(langs)
+		for _, lang := range langs {
+			parts := example.Results[lang]
+			for _, part := range []int{1, 2} {
+				answer, ok := parts[part]
+				if !ok {
+					continue
+				}
+				if example.Index == 0 {
+					cfg.SetExampleResult(target.Year, target.Day, part, answer)
+					saved[lang] = append(saved[lang], fmt.Sprintf("example part %d", part))
+					savedPlain = true
+					continue
+				}
+				answers := fileAnswers[example.Index]
+				if part == 1 {
+					answers.Part1 = answer
+				} else {
+					answers.Part2 = answer
+				}
+				fileAnswers[example.Index] = answers
+				saved[lang] = append(saved[lang], fmt.Sprintf("%s part %d", example.Label, part))
+			}
+		}
+	}
+
+	langs := make([]string, 0, len(saved))
+	for lang := range saved {
+		langs = append(langs, lang)
+	}
+	sort.Strings(langs)
+	savedParts := 0
+	for _, lang := range langs {
+		if len(saved[lang]) == 0 {
+			continue
+		}
+		fmt.Fprintf(u.Out, "  %s %s %s\n",
+			u.StyleOut(ui.Language, fmt.Sprintf("%-6s", lang)),
+			u.StyleOut(ui.Success, fmt.Sprintf("%-8s", "saved")),
+			strings.Join(saved[lang], ", "),
+		)
+		savedParts += len(saved[lang])
+	}
+	if savedParts == 0 {
+		fmt.Fprintln(u.Err, u.StyleErr(ui.Warning, "no results to save"))
+		return nil
+	}
+	if savedPlain {
+		if err := config.Save(root, cfg); err != nil {
+			return fmt.Errorf("save results: %w", err)
+		}
+		fmt.Fprintf(u.Out, "%s %s\n", u.StyleOut(ui.Success, "saved results to"), config.FileName)
+	}
+	if len(fileAnswers) > 0 {
+		path := paths.New(root).ExamplesFile(target.Year, target.Day)
+		if err := runner.UpdateExampleAnswers(path, fileAnswers); err != nil {
+			return fmt.Errorf("save example answers: %w", err)
+		}
+		name := path
+		if rel, err := filepath.Rel(root, path); err == nil {
+			name = rel
+		}
+		fmt.Fprintf(u.Out, "%s %s\n", u.StyleOut(ui.Success, "saved example answers to"), name)
+	}
 	return nil
 }
 

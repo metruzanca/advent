@@ -685,7 +685,7 @@ func TestRunShowsSavedExampleAssertions(t *testing.T) {
 	if !strings.Contains(output, "saved 99 != 22 (mismatch)") {
 		t.Fatalf("missing example mismatch assertion:\n%s", output)
 	}
-	if !strings.Contains(output, "2024 day 01 (example)") {
+	if !strings.Contains(output, "2024 day 01 (example: 01.example.txt)") {
 		t.Fatalf("missing example header:\n%s", output)
 	}
 }
