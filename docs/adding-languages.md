@@ -481,7 +481,7 @@ Check that:
 - `init` with several installed runtimes shows their versions and stores the
   selection as `[<lang>] cmd` in `advent.toml`.
 - `new` prints `wrote` once and `kept` on the second run.
-- `--example` reads `inputs/<year>/<day>.example.txt`.
+- `--example` reads `inputs/<year>/<day>.example.txt` and, when present, `inputs/<year>/<day>.examples.toml`.
 - `--time` shows one parse line (only if `Parse` exists) and per-part times averaged over the five runs.
 - `--save` writes results to `advent.toml` and the next run prints a match.
 - `--watch` reruns on solution edits and does not loop on build output.

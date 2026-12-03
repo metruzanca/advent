@@ -100,6 +100,24 @@ def part2(input: str) -> int:
 
 Python files live in `python/aoc<year>/day<dd>.py` and are imported as `aoc<year>.day<dd>`. Install dependencies with the interpreter you selected, or into a virtualenv under `python/`.
 
+## Example inputs
+
+A day can use a single example in `inputs/<year>/<dd>.example.txt`, or several examples in `inputs/<year>/<dd>.examples.toml`:
+
+```toml
+examples = [
+  "one-line example",
+  { input = """
+multi
+line
+""", part1 = '6', part2 = '9' },
+]
+```
+
+Each TOML entry runs in order after a non-empty plain example file. Entries can be plain strings when you do not need expected answers, or tables with `input`, `part1`, and `part2`. The file name and 1-based index label each run, so `--example` output stays unambiguous.
+
+`advent run --example --save` writes answers for the plain example to `advent.toml` (`example1` and `example2`) and answers for `examples.toml` entries back into that TOML file. Comments in `examples.toml` are not preserved when the file is rewritten.
+
 ## Saved results
 
 `--save` stores answers in `advent.toml`, and every language shares them:
@@ -109,7 +127,7 @@ Python files live in `python/aoc<year>/day<dd>.py` and are imported as `aoc<year
 1 = { part1 = '123', part2 = '456', example1 = '6', example2 = '9' }
 ```
 
-Running `advent run --example --save` fills `example1` and `example2`, which later `--example` runs compare against. Timings saved with `--time` stay per language:
+Running `advent run --example --save` fills `example1` and `example2` for the plain example file, which later `--example` runs compare against. Answers for `examples.toml` entries stay in that file instead of `advent.toml`. Timings saved with `--time` stay per language:
 
 ```toml
 [timings.2024.go]
