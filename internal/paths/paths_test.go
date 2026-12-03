@@ -49,4 +49,10 @@ func TestDayPaths(t *testing.T) {
 	if got, want := p.PyModuleName(2024, 1), "aoc2024.day01"; got != want {
 		t.Fatalf("got %s, want %s", got, want)
 	}
+	if got, want := p.ExampleFile(2024, 1), filepath.Join(root, "inputs", "2024", "01.example.txt"); got != want {
+		t.Fatalf("got %s, want %s", got, want)
+	}
+	if got, want := p.ExamplesFile(2024, 1), filepath.Join(root, "inputs", "2024", "01.examples.toml"); got != want {
+		t.Fatalf("got %s, want %s", got, want)
+	}
 }
