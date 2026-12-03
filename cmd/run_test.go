@@ -287,6 +287,85 @@ func TestSaveResultsWithNoSuccessfulParts(t *testing.T) {
 	}
 }
 
+func TestSaveResultsSkipsTodoParts(t *testing.T) {
+	root := t.TempDir()
+	cfg := config.New()
+	cfg.AddLanguage("go")
+	report := runner.Report{
+		Results: map[string]map[int]string{"go": {1: "11"}},
+		Todos:   map[string]map[int]bool{"go": {2: true}},
+	}
+	var out, errOut bytes.Buffer
+	u := ui.New(&out, &errOut, ui.Never)
+	if err := saveResults(root, cfg, day.Target{Year: 2024, Day: 1}, report, u, false); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded, err := config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := loaded.Result(2024, 1, 1); !ok || got != "11" {
+		t.Fatalf("part 1: got %q, %v", got, ok)
+	}
+	if _, ok := loaded.Result(2024, 1, 2); ok {
+		t.Fatal("a todo part must not be saved")
+	}
+	if !strings.Contains(out.String(), "todo") || !strings.Contains(out.String(), "part 2 (not saved)") {
+		t.Fatalf("unexpected stdout: %s", out.String())
+	}
+	if strings.Contains(errOut.String(), "no results to save") {
+		t.Fatalf("unexpected warning: %s", errOut.String())
+	}
+}
+
+func TestSaveResultsWithOnlyTodos(t *testing.T) {
+	root := t.TempDir()
+	cfg := config.New()
+	cfg.AddLanguage("go")
+	report := runner.Report{Todos: map[string]map[int]bool{"go": {1: true, 2: true}}}
+	var out, errOut bytes.Buffer
+	u := ui.New(&out, &errOut, ui.Never)
+	if err := saveResults(root, cfg, day.Target{Year: 2024, Day: 1}, report, u, false); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := os.Stat(filepath.Join(root, config.FileName)); !os.IsNotExist(err) {
+		t.Fatalf("advent.toml should not be written, stat err = %v", err)
+	}
+	if !strings.Contains(out.String(), "todo") || !strings.Contains(out.String(), "nothing to save yet") {
+		t.Fatalf("unexpected stdout: %s", out.String())
+	}
+	if strings.Contains(errOut.String(), "no results to save") {
+		t.Fatalf("unexpected warning: %s", errOut.String())
+	}
+}
+
+func TestSaveExampleResultsSkipsTodos(t *testing.T) {
+	root := t.TempDir()
+	report := runner.Report{Examples: []runner.ExampleReport{{
+		Part:  1,
+		Index: 0,
+		Label: "example 1",
+		Todos: map[string]map[int]bool{"go": {1: true}},
+	}}}
+	var out, errOut bytes.Buffer
+	u := ui.New(&out, &errOut, ui.Never)
+	if err := saveExampleResults(root, day.Target{Year: 2024, Day: 1}, report, u); err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(out.String(), "todo") || !strings.Contains(out.String(), "example 1 (not saved)") {
+		t.Fatalf("unexpected stdout: %s", out.String())
+	}
+	if !strings.Contains(out.String(), "nothing to save yet") {
+		t.Fatalf("unexpected stdout: %s", out.String())
+	}
+	if strings.Contains(errOut.String(), "no results to save") {
+		t.Fatalf("unexpected warning: %s", errOut.String())
+	}
+}
+
 func TestSaveResultsAlwaysUsesANSI(t *testing.T) {
 	root := t.TempDir()
 	cfg := config.New()

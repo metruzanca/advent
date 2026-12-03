@@ -168,16 +168,25 @@ func savedTimingExpectations(cfg config.Config, target day.Target, langs []strin
 }
 
 func saveResults(root string, cfg config.Config, target day.Target, report runner.Report, u *ui.UI, saveTiming bool) error {
-	langs := make([]string, 0, len(report.Results))
+	langs := make([]string, 0, len(report.Results)+len(report.Todos))
+	seen := make(map[string]bool)
 	for lang := range report.Results {
+		seen[lang] = true
 		langs = append(langs, lang)
+	}
+	for lang := range report.Todos {
+		if !seen[lang] {
+			langs = append(langs, lang)
+		}
 	}
 	sort.Strings(langs)
 
 	savedParts := 0
+	todoSeen := false
 	for _, lang := range langs {
 		parts := report.Results[lang]
 		partTimings := report.Timings[lang]
+		todos := report.Todos[lang]
 		var saved []string
 		savedTiming := false
 		for _, part := range []int{1, 2} {
@@ -213,22 +222,33 @@ func saveResults(root string, cfg config.Config, target day.Target, report runne
 				cfg.SetParseTiming(target.Year, lang, target.Day, 0)
 			}
 		}
-		if len(saved) == 0 {
-			continue
+		if len(saved) > 0 {
+			suffix := ""
+			if savedTiming {
+				suffix = " + timings"
+			}
+			fmt.Fprintf(u.Out, "  %s %s %s%s\n",
+				u.StyleOut(ui.Language, fmt.Sprintf("%-6s", lang)),
+				u.StyleOut(ui.Success, fmt.Sprintf("%-8s", "saved")),
+				strings.Join(saved, ", "),
+				suffix,
+			)
+			savedParts += len(saved)
 		}
-		suffix := ""
-		if savedTiming {
-			suffix = " + timings"
+		if len(todos) > 0 {
+			todoSeen = true
+			fmt.Fprintf(u.Out, "  %s %s %s (not saved)\n",
+				u.StyleOut(ui.Language, fmt.Sprintf("%-6s", lang)),
+				u.StyleOut(ui.Warning, fmt.Sprintf("%-8s", "todo")),
+				formatParts(todos),
+			)
 		}
-		fmt.Fprintf(u.Out, "  %s %s %s%s\n",
-			u.StyleOut(ui.Language, fmt.Sprintf("%-6s", lang)),
-			u.StyleOut(ui.Success, fmt.Sprintf("%-8s", "saved")),
-			strings.Join(saved, ", "),
-			suffix,
-		)
-		savedParts += len(saved)
 	}
 	if savedParts == 0 {
+		if todoSeen {
+			fmt.Fprintln(u.Out, u.StyleOut(ui.Dim, "nothing to save yet"))
+			return nil
+		}
 		fmt.Fprintln(u.Err, u.StyleErr(ui.Warning, "no results to save"))
 		return nil
 	}
@@ -239,16 +259,39 @@ func saveResults(root string, cfg config.Config, target day.Target, report runne
 	return nil
 }
 
+// formatParts renders a sorted part list such as "part 1, part 2".
+func formatParts(parts map[int]bool) string {
+	names := make([]string, 0, len(parts))
+	for _, part := range []int{1, 2} {
+		if parts[part] {
+			names = append(names, fmt.Sprintf("part %d", part))
+		}
+	}
+	return strings.Join(names, ", ")
+}
+
 func saveExampleResults(root string, target day.Target, report runner.Report, u *ui.UI) error {
 	saved := make(map[string][]string)
+	todos := make(map[string][]string)
 	answers := make(map[int]map[int]string)
 	for _, example := range report.Examples {
-		langs := make([]string, 0, len(example.Results))
+		langs := make([]string, 0, len(example.Results)+len(example.Todos))
+		seen := make(map[string]bool)
 		for lang := range example.Results {
+			seen[lang] = true
 			langs = append(langs, lang)
+		}
+		for lang := range example.Todos {
+			if !seen[lang] {
+				langs = append(langs, lang)
+			}
 		}
 		sort.Strings(langs)
 		for _, lang := range langs {
+			if example.Todos[lang][example.Part] {
+				todos[lang] = append(todos[lang], example.Label)
+				continue
+			}
 			answer, ok := example.Results[lang][example.Part]
 			if !ok {
 				continue
@@ -261,24 +304,43 @@ func saveExampleResults(root string, target day.Target, report runner.Report, u 
 		}
 	}
 
-	langs := make([]string, 0, len(saved))
+	langs := make([]string, 0, len(saved)+len(todos))
+	seen := make(map[string]bool)
 	for lang := range saved {
+		seen[lang] = true
 		langs = append(langs, lang)
+	}
+	for lang := range todos {
+		if !seen[lang] {
+			langs = append(langs, lang)
+		}
 	}
 	sort.Strings(langs)
 	savedParts := 0
+	todoSeen := false
 	for _, lang := range langs {
-		if len(saved[lang]) == 0 {
-			continue
+		if len(saved[lang]) > 0 {
+			fmt.Fprintf(u.Out, "  %s %s %s\n",
+				u.StyleOut(ui.Language, fmt.Sprintf("%-6s", lang)),
+				u.StyleOut(ui.Success, fmt.Sprintf("%-8s", "saved")),
+				strings.Join(saved[lang], ", "),
+			)
+			savedParts += len(saved[lang])
 		}
-		fmt.Fprintf(u.Out, "  %s %s %s\n",
-			u.StyleOut(ui.Language, fmt.Sprintf("%-6s", lang)),
-			u.StyleOut(ui.Success, fmt.Sprintf("%-8s", "saved")),
-			strings.Join(saved[lang], ", "),
-		)
-		savedParts += len(saved[lang])
+		if len(todos[lang]) > 0 {
+			todoSeen = true
+			fmt.Fprintf(u.Out, "  %s %s %s (not saved)\n",
+				u.StyleOut(ui.Language, fmt.Sprintf("%-6s", lang)),
+				u.StyleOut(ui.Warning, fmt.Sprintf("%-8s", "todo")),
+				strings.Join(todos[lang], ", "),
+			)
+		}
 	}
 	if savedParts == 0 {
+		if todoSeen {
+			fmt.Fprintln(u.Out, u.StyleOut(ui.Dim, "nothing to save yet"))
+			return nil
+		}
 		fmt.Fprintln(u.Err, u.StyleErr(ui.Warning, "no results to save"))
 		return nil
 	}

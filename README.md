@@ -6,6 +6,7 @@ A language agnostic Advent of Code runner and generator for Go, Gleam, JavaScrip
 - Currently supports: Go, Gleam, JavaScript, C#, Python
 - All standard language tooling e.g. lsp and packages works as normal
 - Handles project scaffolding so you can get started as soon as new day drops
+- Scaffolded parts show up as `todo` instead of a runtime error until you implement them
 - Shared input files and automatic fetching from AoC if `AOC_COOKIE` env var is set
 - Both parts as functions with optional `parse` function to handle input transformation shared across parts
 - Watch mode via `--watch` for fast iteration
