@@ -330,6 +330,55 @@ func TestRunPrintsLogsOnFailureWithoutDuplicatingStderr(t *testing.T) {
 	}
 }
 
+func TestRunShowsTodoWithoutFailing(t *testing.T) {
+	root := t.TempDir()
+	p := paths.New(root)
+	if err := os.MkdirAll(filepath.Dir(p.InputFile(2024, 1)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p.InputFile(2024, 1), []byte("input\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	adapter := &fakeAdapter{
+		name:     "go",
+		outputs:  map[int]string{1: "11"},
+		stderr:   map[int]string{2: "part 2 not implemented\n"},
+		failPart: 2,
+	}
+	var out, errOut bytes.Buffer
+	r := &Runner{
+		Root:     root,
+		Paths:    p,
+		Adapters: map[string]lang.Adapter{"go": adapter},
+		Out:      &out,
+		Err:      &errOut,
+	}
+	report, err := r.Run(context.Background(), day.Target{Year: 2024, Day: 1}, []string{"go"}, false)
+	if err != nil {
+		t.Fatalf("a todo part must not fail the run: %v", err)
+	}
+	if got := report.Results["go"][1]; got != "11" {
+		t.Fatalf("part 1 = %q, want 11", got)
+	}
+	if !report.Todos["go"][2] {
+		t.Fatalf("part 2 should be recorded as a todo: %+v", report.Todos)
+	}
+	if _, ok := report.Results["go"][2]; ok {
+		t.Fatalf("a todo part must not be saved: %+v", report.Results)
+	}
+	for _, want := range []string{"part 2: todo", "waiting on your implementation in " + r.rel(p.GoSolutionFile(2024, 1))} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("stdout is missing %q:\n%s", want, out.String())
+		}
+	}
+	if strings.Contains(out.String(), "part 2: error") {
+		t.Fatalf("a todo part must not render as an error:\n%s", out.String())
+	}
+	if strings.Contains(errOut.String(), "not implemented") {
+		t.Fatalf("the todo diagnostic must be suppressed:\n%s", errOut.String())
+	}
+}
+
 func TestRunDropsTrailingEmptyInputLine(t *testing.T) {
 	for _, tc := range []struct {
 		name  string

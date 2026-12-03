@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
@@ -45,10 +44,13 @@ type TimingExpectation struct {
 	Parts    map[int]time.Duration
 }
 
-// Report contains the successful part results from a run.
+// Report contains the successful part results from a run. Todos records parts
+// that still hold their scaffolded placeholder, so callers can avoid saving
+// them without treating them as failures.
 type Report struct {
 	Results map[string]map[int]string
 	Timings map[string]map[int]*lang.Timing
+	Todos   map[string]map[int]bool
 	// Examples holds one entry per example input when running with --example.
 	Examples []ExampleReport
 }
@@ -60,6 +62,7 @@ type ExampleReport struct {
 	Label   string
 	Results map[string]map[int]string
 	Timings map[string]map[int]*lang.Timing
+	Todos   map[string]map[int]bool
 }
 
 func New(root string, adapters map[string]lang.Adapter, commands map[string]string, aocClient *aoc.Client, u *ui.UI) *Runner {
@@ -115,7 +118,7 @@ func (r *Runner) Scaffold(ctx context.Context, target day.Target, langs []string
 		result, err := adapter.Scaffold(ctx, r.Root, target.Year, target.Day, r.Commands[name])
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s failed to scaffold", name))
-			fmt.Fprintf(r.Err, "%s %s: %s\n", r.styleErr(ui.Warning, "warning:"), r.styleErr(ui.Language, name), stripANSI(err.Error()))
+			fmt.Fprintf(r.Err, "%s %s: %s\n", r.styleErr(ui.Warning, "warning:"), r.styleErr(ui.Language, name), lang.StripANSI(err.Error()))
 			continue
 		}
 		for _, path := range result.Created {
@@ -188,6 +191,7 @@ func (r *Runner) Run(ctx context.Context, target day.Target, langs []string, exa
 	report := Report{
 		Results: make(map[string]map[int]string),
 		Timings: make(map[string]map[int]*lang.Timing),
+		Todos:   make(map[string]map[int]bool),
 	}
 	if example {
 		inputs, err := r.exampleInputs(target)
@@ -201,13 +205,14 @@ func (r *Runner) Run(ctx context.Context, target day.Target, langs []string, exa
 			}
 			header := fmt.Sprintf("%s (example: %s)", target.String(), input.Label)
 			expected := exampleExpectations(langs, input)
-			results, timings, runErr := r.runInput(ctx, target, langs, header, input.Data, []int{input.Part}, expected, nil)
+			results, timings, todos, runErr := r.runInput(ctx, target, langs, header, input.Data, []int{input.Part}, expected, nil)
 			report.Examples = append(report.Examples, ExampleReport{
 				Part:    input.Part,
 				Index:   input.Index,
 				Label:   input.Label,
 				Results: results,
 				Timings: timings,
+				Todos:   todos,
 			})
 			if runErr != nil {
 				errs = append(errs, runErr)
@@ -229,22 +234,24 @@ func (r *Runner) Run(ctx context.Context, target day.Target, langs []string, exa
 		return report, fmt.Errorf("input is empty: %s\nSet AOC_SESSION and run `advent new --year %d --day %d`, or paste your puzzle input", r.rel(inputPath), target.Year, target.Day)
 	}
 
-	results, timings, err := r.runInput(ctx, target, langs, target.String(), data, []int{1, 2}, r.Expected, r.ExpectedTiming)
+	results, timings, todos, err := r.runInput(ctx, target, langs, target.String(), data, []int{1, 2}, r.Expected, r.ExpectedTiming)
 	report.Results = results
 	report.Timings = timings
+	report.Todos = todos
 	return report, err
 }
 
 // runInput runs every language against one complete input and returns their
-// successful part answers.
-func (r *Runner) runInput(ctx context.Context, target day.Target, langs []string, header string, data []byte, runParts []int, expected map[string]map[int]string, expectedTiming map[string]TimingExpectation) (map[string]map[int]string, map[string]map[int]*lang.Timing, error) {
+// successful part answers and pending todo parts.
+func (r *Runner) runInput(ctx context.Context, target day.Target, langs []string, header string, data []byte, runParts []int, expected map[string]map[int]string, expectedTiming map[string]TimingExpectation) (map[string]map[int]string, map[string]map[int]*lang.Timing, map[string]map[int]bool, error) {
 	fmt.Fprintln(r.Out, r.styleOut(ui.Header, header))
 	results := make(map[string]map[int]string)
 	timings := make(map[string]map[int]*lang.Timing)
+	todos := make(map[string]map[int]bool)
 	var errs []error
 	for _, name := range langs {
 		if ctx.Err() != nil {
-			return results, timings, ctx.Err()
+			return results, timings, todos, ctx.Err()
 		}
 		adapter, ok := r.Adapters[name]
 		if !ok {
@@ -261,26 +268,29 @@ func (r *Runner) runInput(ctx context.Context, target day.Target, langs []string
 				timingExpectation = &saved
 			}
 		}
-		partResults, partTimings, runErr := r.runLanguage(ctx, adapter, r.Commands[name], target, data, runParts, expectedPart, timingExpectation)
+		partResults, partTimings, partTodos, runErr := r.runLanguage(ctx, adapter, r.Commands[name], target, data, runParts, expectedPart, timingExpectation)
 		if len(partResults) > 0 {
 			results[name] = partResults
 		}
 		if len(partTimings) > 0 {
 			timings[name] = partTimings
 		}
+		if len(partTodos) > 0 {
+			todos[name] = partTodos
+		}
 		if runErr != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", name, runErr))
 		}
 	}
-	return results, timings, errors.Join(errs...)
+	return results, timings, todos, errors.Join(errs...)
 }
 
-func (r *Runner) runLanguage(ctx context.Context, adapter lang.Adapter, command string, target day.Target, input []byte, runParts []int, expected map[int]string, expectedTiming *TimingExpectation) (parts map[int]string, timings map[int]*lang.Timing, err error) {
+func (r *Runner) runLanguage(ctx context.Context, adapter lang.Adapter, command string, target day.Target, input []byte, runParts []int, expected map[int]string, expectedTiming *TimingExpectation) (parts map[int]string, timings map[int]*lang.Timing, todos map[int]bool, err error) {
 	prepared, err := adapter.Prepare(ctx, r.Root, target.Year, target.Day, command)
 	if err != nil {
 		fmt.Fprintf(r.Out, "%s %s\n", r.styleOut(ui.Language, fmt.Sprintf("%-6s", adapter.Name())), r.styleOut(ui.Error, "error"))
 		r.printIndented(err.Error())
-		return nil, nil, errors.New("failed to prepare")
+		return nil, nil, nil, errors.New("failed to prepare")
 	}
 	defer func() {
 		if closeErr := prepared.Close(); closeErr != nil && err == nil {
@@ -291,6 +301,7 @@ func (r *Runner) runLanguage(ctx context.Context, adapter lang.Adapter, command 
 	fmt.Fprintln(r.Out, r.styleOut(ui.Language, fmt.Sprintf("%-6s", adapter.Name())))
 	parts = make(map[int]string, 2)
 	timings = make(map[int]*lang.Timing, 2)
+	todos = make(map[int]bool, 2)
 	parseShown := false
 	runs := 1
 	if r.ShowTiming {
@@ -305,8 +316,9 @@ func (r *Runner) runLanguage(ctx context.Context, adapter lang.Adapter, command 
 			Stderr: stderrLog,
 			Runs:   runs,
 		})
+		processFailed := runErr != nil
 		var streamErr error
-		if runErr != nil {
+		if processFailed {
 			// A failed part has no answer, so show everything it printed.
 			streamErr = stdoutLog.Flush()
 		} else {
@@ -319,6 +331,14 @@ func (r *Runner) runLanguage(ctx context.Context, adapter lang.Adapter, command 
 			runErr = streamErr
 		}
 		if runErr != nil {
+			if processFailed && (stderrLog.Todo() || lang.IsTodoOutput(result.Stderr) || lang.IsTodoOutput(runErr.Error())) {
+				todos[part] = true
+				fmt.Fprintf(r.Out, "  %s %s\n", r.styleOut(ui.Bold, fmt.Sprintf("part %d:", part)), r.styleOut(ui.Warning, "todo"))
+				if hint := r.todoHint(adapter.Name(), target); hint != "" {
+					fmt.Fprintf(r.Out, "        %s\n", r.styleOut(ui.Dim, hint))
+				}
+				continue
+			}
 			fmt.Fprintf(r.Out, "  %s %s\n", r.styleOut(ui.Bold, fmt.Sprintf("part %d:", part)), r.styleOut(ui.Error, "error"))
 			// Solution stderr was already forwarded as it was produced, so only
 			// repeat the message when the user has not seen it.
@@ -375,9 +395,9 @@ func (r *Runner) runLanguage(ctx context.Context, adapter lang.Adapter, command 
 		}
 	}
 	if failures > 0 {
-		return parts, timings, fmt.Errorf("%d part(s) failed", failures)
+		return parts, timings, todos, fmt.Errorf("%d part(s) failed", failures)
 	}
-	return parts, timings, nil
+	return parts, timings, todos, nil
 }
 
 func (r *Runner) printAssertion(saved, actual string) {
@@ -411,12 +431,6 @@ func (r *Runner) printTimingComparison(saved, current time.Duration) {
 	)
 }
 
-var ansiPattern = regexp.MustCompile(`\x1b\[[0-9;]*[A-Za-z]`)
-
-func stripANSI(message string) string {
-	return ansiPattern.ReplaceAllString(message, "")
-}
-
 // answerLine returns the last non-empty line of stdout. Solutions may print
 // debug output before the answer, but the answer must be the final line.
 func answerLine(stdout string) string {
@@ -435,7 +449,7 @@ func trimTrailingNewlines(input []byte) []byte {
 }
 
 func (r *Runner) printIndented(message string) {
-	message = stripANSI(message)
+	message = lang.StripANSI(message)
 	for _, line := range strings.Split(strings.TrimRight(message, "\n"), "\n") {
 		fmt.Fprintf(r.Out, "        %s\n", line)
 	}
@@ -450,21 +464,35 @@ func (r *Runner) rel(path string) string {
 }
 
 func (r *Runner) isDayFile(name string, target day.Target, path string) bool {
+	return path == r.dayFile(name, target)
+}
+
+// dayFile returns the solution file a language scaffolds for a day.
+func (r *Runner) dayFile(name string, target day.Target) string {
 	p := r.Paths
 	switch name {
 	case "go":
-		return path == p.GoSolutionFile(target.Year, target.Day)
+		return p.GoSolutionFile(target.Year, target.Day)
 	case "gleam":
-		return path == p.GleamDayFile(target.Year, target.Day)
+		return p.GleamDayFile(target.Year, target.Day)
 	case "js":
-		return path == p.JSDayFile(target.Year, target.Day)
+		return p.JSDayFile(target.Year, target.Day)
 	case "cs":
-		return path == p.CsDayFile(target.Year, target.Day)
+		return p.CsDayFile(target.Year, target.Day)
 	case "python":
-		return path == p.PyDayFile(target.Year, target.Day)
+		return p.PyDayFile(target.Year, target.Day)
 	default:
-		return false
+		return ""
 	}
+}
+
+// todoHint points a pending part at the file waiting for its implementation.
+func (r *Runner) todoHint(name string, target day.Target) string {
+	file := r.dayFile(name, target)
+	if file == "" {
+		return "waiting on your implementation"
+	}
+	return "waiting on your implementation in " + r.rel(file)
 }
 
 func formatDuration(d time.Duration) string {

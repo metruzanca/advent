@@ -94,13 +94,23 @@ func (s *answerStream) writeLine(line string) error {
 
 // stderrStream forwards a solution's stderr as it is produced, dropping
 // ADVENT_TIMING markers so they never reach the screen. The markers are still
-// parsed from the captured stream for --time.
+// parsed from the captured stream for --time. A "todo" placeholder diagnostic
+// is swallowed so the runner can show a pending part instead of a crash.
 type stderrStream struct {
-	dst     io.Writer
-	prefix  string
-	partial []byte
-	wrote   bool
+	dst       io.Writer
+	prefix    string
+	partial   []byte
+	wrote     bool
+	todo      bool
+	suppress  bool
+	buffering bool
+	buffer    []string
 }
+
+// tracebackStart begins Python's exception output. The useful "not
+// implemented" line is last, so the block has to be held back until it is
+// classified.
+const tracebackStart = "Traceback (most recent call last):"
 
 func newStderrStream(u *ui.UI, dst io.Writer) *stderrStream {
 	if dst == nil {
@@ -125,28 +135,64 @@ func (s *stderrStream) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// Close flushes a final line that arrived without a newline.
+// Close flushes a final line that arrived without a newline, then releases a
+// buffered traceback that turned out not to be a todo.
 func (s *stderrStream) Close() error {
-	if len(s.partial) == 0 {
-		return nil
+	if len(s.partial) > 0 {
+		line := string(s.partial)
+		s.partial = nil
+		if err := s.emit(line); err != nil {
+			return err
+		}
 	}
-	line := string(s.partial)
-	s.partial = nil
-	return s.emit(line)
+	if len(s.buffer) > 0 && !s.suppress {
+		if err := s.writeLines(s.buffer); err != nil {
+			return err
+		}
+	}
+	s.buffer = nil
+	return nil
 }
 
 // Wrote reports whether any line was shown to the user.
 func (s *stderrStream) Wrote() bool { return s.wrote }
+
+// Todo reports whether the stream recognized a not-implemented placeholder.
+func (s *stderrStream) Todo() bool { return s.todo }
 
 func (s *stderrStream) emit(line string) error {
 	line = strings.TrimSuffix(line, "\r")
 	if strings.TrimSpace(line) == "" || lang.IsTimingMarker(line) {
 		return nil
 	}
-	if _, err := fmt.Fprintf(s.dst, "%s%s\n", s.prefix, line); err != nil {
-		return err
+	if s.suppress {
+		return nil
 	}
-	s.wrote = true
+	if lang.IsTodoOutput(line) {
+		s.todo = true
+		s.suppress = true
+		s.buffer = nil
+		return nil
+	}
+	if s.buffering {
+		s.buffer = append(s.buffer, line)
+		return nil
+	}
+	if strings.HasPrefix(strings.TrimSpace(line), tracebackStart) {
+		s.buffering = true
+		s.buffer = append(s.buffer, line)
+		return nil
+	}
+	return s.writeLines([]string{line})
+}
+
+func (s *stderrStream) writeLines(lines []string) error {
+	for _, line := range lines {
+		if _, err := fmt.Fprintf(s.dst, "%s%s\n", s.prefix, line); err != nil {
+			return err
+		}
+		s.wrote = true
+	}
 	return nil
 }
 
