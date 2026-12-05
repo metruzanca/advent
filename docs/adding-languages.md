@@ -1,7 +1,8 @@
 # Adding a language
 
 This guide lists every step needed to add a language to advent. It uses the
-existing adapters (`go`, `gleam`, `js`, `cs`) as reference implementations.
+existing adapters (`go`, `gleam`, `js`, `cs`, `python`, `scala`) as reference
+implementations.
 
 A language is an adapter that knows four things:
 
@@ -298,6 +299,7 @@ The existing adapters cover five patterns:
 | JavaScript | No separate project: a hidden `.mjs` runtime imports the user's day file by path. |
 | C# | Hidden console project in `.advent/cs/runner` with a `ProjectReference` to the user's class library. `Program.cs` is regenerated per day, then the built DLL is executed with `dotnet <dll>`. |
 | Python | No separate project: a hidden `.py` runtime inserts the user's `python/` directory on `sys.path`, imports the day module, and reads stdin. |
+| Scala | No separate project: a hidden Scala CLI runtime file in `.advent/scala` is compiled with the user's `scala/src` tree; the runtime finds the day object and optional `parse` method by reflection. |
 
 Pick the simplest pattern that works for the toolchain. Prefer detecting the
 `Parse` step at runtime (JavaScript, C#, and Python use duck typing or
@@ -339,6 +341,7 @@ adapters := []lang.Adapter{
     javascript.New(),
     csharp.New(),
     python.New(),
+    scala.New(),
     mylang.New(),
 }
 ```
@@ -356,19 +359,19 @@ In `internal/config/config.go`:
    ```
 
    ```go
-   case "go", "gleam", "js", "cs", "python", "mylang":
+   case "go", "gleam", "js", "cs", "python", "scala", "mylang":
        return true
    ```
 
    ```go
-   return fmt.Errorf("unsupported language %q (expected go, gleam, js, cs, python, or mylang)", name)
+   return fmt.Errorf("unsupported language %q (expected go, gleam, js, cs, python, scala, or mylang)", name)
    ```
 
 2. Update the "no languages initialized" error in `ResolveLanguages` so it
    lists the new name:
 
    ```go
-   errors.New("no languages initialized; run `advent init <go|gleam|js|cs|python|mylang>` first")
+   errors.New("no languages initialized; run `advent init <go|gleam|js|cs|python|scala|mylang>` first")
    ```
 
 Add a small test in `internal/config/config_test.go` for each alias.
@@ -380,7 +383,7 @@ the tables. Just make sure `KnownLanguage` includes the new name.
 ### 3.6 Update CLI strings
 
 - `cmd/init.go`: the `Use` string, for example
-  `init <go|gleam|js|cs|python|mylang>`.
+  `init <go|gleam|js|cs|python|scala|mylang>`.
 - `cmd/root.go`: the root command's `Short` description and the
   `advent.toml not found` error message, which repeats the `init` list.
 
@@ -408,7 +411,7 @@ Add build output directory names to the skip list in
 inside a watched directory:
 
 ```go
-case ".git", ".venv", "__pycache__", "bin", "build", "node_modules", "obj", "target", "venv":
+case ".git", ".scala-build", ".venv", "__pycache__", "bin", "build", "node_modules", "obj", "target", "venv":
 ```
 
 If generated runner code lives inside a directory that also holds build

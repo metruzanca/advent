@@ -1,9 +1,9 @@
 # advent
 
-A language agnostic Advent of Code runner and generator for Go, Gleam, JavaScript, C#, and Python. Inspired by [gladvent](https://github.com/TanklesXL/gladvent).
+A language agnostic Advent of Code runner and generator for Go, Gleam, JavaScript, C#, Python, and Scala. Inspired by [gladvent](https://github.com/TanklesXL/gladvent).
 
 ## Features
-- Currently supports: Go, Gleam, JavaScript, C#, Python
+- Currently supports: Go, Gleam, JavaScript, C#, Python, Scala
 - All standard language tooling e.g. lsp and packages works as normal
 - Handles project scaffolding so you can get started as soon as new day drops
 - Scaffolded parts show up as `todo` instead of a runtime error until you implement them
@@ -101,6 +101,22 @@ def part2(input: str) -> int:
 
 Python files live in `python/aoc<year>/day<dd>.py` and are imported as `aoc<year>.day<dd>`. Install dependencies with the interpreter you selected, or into a virtualenv under `python/`.
 
+Scala:
+
+```scala
+package aoc2024
+
+object Day01 {
+  // Optional
+  // def parse(input: String): Seq[String] = input.linesIterator.toSeq
+
+  def part1(input: String): Any = throw new NotImplementedError("part 1")
+  def part2(input: String): Any = throw new NotImplementedError("part 2")
+}
+```
+
+Scala days live in `scala/src/aoc<year>/Day<dd>.scala` and run through [Scala CLI](https://scala-cli.virtuslab.org/). Put the Scala version and dependencies in `scala/project.scala` with Scala CLI directives, for example `//> using dep com.lihaoyi::os-lib:0.11.10`. Parts may return any value; it is printed with `toString`. When `parse` is present, the part parameter types must match its return type.
+
 ## Example inputs
 
 Examples live in `inputs/<year>/<dd>.examples.toml`. `advent new` creates the file with separate part tables:
@@ -164,7 +180,7 @@ cmd = 'bun'
 cmd = 'python3'
 ```
 
-Without a `cmd` advent uses the language default (`go`, `gleam`, `node`, `dotnet`, `python3`). Node, Bun, and Deno are all supported for JavaScript; Bun and Deno are invoked with the flags they need. For Python, discovery only offers 3.9 and newer.
+Without a `cmd` advent uses the language default (`go`, `gleam`, `node`, `dotnet`, `python3`, `scala-cli`). Node, Bun, and Deno are all supported for JavaScript; Bun and Deno are invoked with the flags they need. For Python, discovery only offers 3.9 and newer. Scala runs through Scala CLI, which provides both the `scala-cli` and `scala` launchers on some installs; a legacy Scala 2 `scala` runner is rejected with a hint to install Scala CLI.
 
 When not running in a terminal (CI, scripts), `advent init` keeps an existing command or picks the first detected one instead of prompting.
 
