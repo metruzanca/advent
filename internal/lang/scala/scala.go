@@ -50,8 +50,11 @@ object AdventRuntime {
     try {
       run(args)
     } catch {
-      case error: Throwable =>
+      case error: InvocationTargetException =>
         unwrap(error).printStackTrace()
+        System.exit(1)
+      case error: Exception =>
+        error.printStackTrace()
         System.exit(1)
     }
   }
@@ -122,13 +125,13 @@ object AdventRuntime {
     println(answer.toString)
   }
 
-  private def loadClass(name: String): Class[_] = {
+  private def loadClass(name: String): Class[AnyRef] = {
     try {
-      Class.forName(name + "$")
+      Class.forName(name + "$").asInstanceOf[Class[AnyRef]]
     } catch {
       case _: ClassNotFoundException =>
         try {
-          Class.forName(name)
+          Class.forName(name).asInstanceOf[Class[AnyRef]]
         } catch {
           case _: ClassNotFoundException =>
             System.err.println("could not find " + name + "; define an object named " + name)
@@ -138,7 +141,7 @@ object AdventRuntime {
     }
   }
 
-  private def loadInstance(cls: Class[_]): AnyRef = {
+  private def loadInstance(cls: Class[AnyRef]): AnyRef = {
     try {
       cls.getField("MODULE$").get(null)
     } catch {
@@ -146,7 +149,7 @@ object AdventRuntime {
     }
   }
 
-  private def findMethod(cls: Class[_], name: String): Option[Method] = {
+  private def findMethod(cls: Class[AnyRef], name: String): Option[Method] = {
     val methods = cls.getMethods.filter { method =>
       method.getName == name &&
         method.getParameterCount == 1 &&
