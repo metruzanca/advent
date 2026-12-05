@@ -38,6 +38,17 @@ func TestCSharpAliases(t *testing.T) {
 	}
 }
 
+func TestScalaAliases(t *testing.T) {
+	for _, name := range []string{"scala", "scala-cli", "scala3"} {
+		if got := NormalizeLanguage(name); got != "scala" {
+			t.Fatalf("NormalizeLanguage(%q) = %q, want scala", name, got)
+		}
+		if !KnownLanguage(name) {
+			t.Fatalf("%q should be a known language", name)
+		}
+	}
+}
+
 func TestToolCommandsRoundTrip(t *testing.T) {
 	root := t.TempDir()
 	cfg := New()

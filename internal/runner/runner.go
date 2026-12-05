@@ -481,6 +481,8 @@ func (r *Runner) dayFile(name string, target day.Target) string {
 		return p.CsDayFile(target.Year, target.Day)
 	case "python":
 		return p.PyDayFile(target.Year, target.Day)
+	case "scala":
+		return p.ScalaDayFile(target.Year, target.Day)
 	default:
 		return ""
 	}

@@ -187,6 +187,8 @@ func title(language string) string {
 		return "Go"
 	case "gleam":
 		return "Gleam"
+	case "scala":
+		return "Scala"
 	default:
 		return language
 	}

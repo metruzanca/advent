@@ -29,6 +29,11 @@ func TestIsTodoOutput(t *testing.T) {
 			want: true,
 		},
 		{
+			name: "scala",
+			text: "scala.NotImplementedError: part 1\n\tat aoc2024.Day01$.part1(Day01.scala:4)\n",
+			want: true,
+		},
+		{
 			name: "gleam",
 			text: "\x1b[31;1mruntime error\x1b[39m: todo\x1b[0m\n\n`todo` expression evaluated. This code has not yet been implemented.\n",
 			want: true,

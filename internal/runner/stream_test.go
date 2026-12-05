@@ -122,6 +122,7 @@ func TestStderrStreamSuppressesTodoDiagnostics(t *testing.T) {
 		{"csharp", "System.NotImplementedException: part 1\n   at Aoc2024.Day01.Part1(String input)\n"},
 		{"gleam", "\x1b[31;1mruntime error\x1b[39m: todo\x1b[0m\n\n`todo` expression evaluated. This code has not yet been implemented.\nstacktrace:\n  day.main src/day.gleam:2\n"},
 		{"python", "Traceback (most recent call last):\n  File \"day.py\", line 2, in <module>\n    part1(input)\nNotImplementedError: part 1\n"},
+		{"scala", "scala.NotImplementedError: part 1\n\tat aoc2024.Day01$.part1(Day01.scala:4)\n"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

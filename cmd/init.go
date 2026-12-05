@@ -15,7 +15,7 @@ import (
 )
 
 var initCmd = &cobra.Command{
-	Use:   "init <go|gleam|js|cs|python>",
+	Use:   "init <go|gleam|js|cs|python|scala>",
 	Short: "Initialize a language in this Advent of Code project",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {

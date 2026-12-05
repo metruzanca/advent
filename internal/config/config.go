@@ -677,6 +677,8 @@ func NormalizeLanguage(name string) string {
 		return "cs"
 	case "python", "py":
 		return "python"
+	case "scala", "scala-cli", "scala3":
+		return "scala"
 	default:
 		return strings.ToLower(strings.TrimSpace(name))
 	}
@@ -684,7 +686,7 @@ func NormalizeLanguage(name string) string {
 
 func KnownLanguage(name string) bool {
 	switch NormalizeLanguage(name) {
-	case "go", "gleam", "js", "cs", "python":
+	case "go", "gleam", "js", "cs", "python", "scala":
 		return true
 	default:
 		return false
@@ -693,7 +695,7 @@ func KnownLanguage(name string) bool {
 
 func ValidateLanguage(name string) error {
 	if !KnownLanguage(name) {
-		return fmt.Errorf("unsupported language %q (expected go, gleam, js, cs, or python)", name)
+		return fmt.Errorf("unsupported language %q (expected go, gleam, js, cs, python, or scala)", name)
 	}
 	return nil
 }
@@ -701,7 +703,7 @@ func ValidateLanguage(name string) error {
 func ResolveLanguages(cfg Config, requested []string) ([]string, error) {
 	if len(requested) == 0 {
 		if len(cfg.Languages) == 0 {
-			return nil, errors.New("no languages initialized; run `advent init <go|gleam|js|cs|python>` first")
+			return nil, errors.New("no languages initialized; run `advent init <go|gleam|js|cs|python|scala>` first")
 		}
 		defaultLanguage := NormalizeLanguage(cfg.DefaultLanguage)
 		if defaultLanguage == "" {

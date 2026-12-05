@@ -7,6 +7,7 @@ import (
 	"github.com/metruzanca/advent/internal/lang/golang"
 	"github.com/metruzanca/advent/internal/lang/javascript"
 	"github.com/metruzanca/advent/internal/lang/python"
+	"github.com/metruzanca/advent/internal/lang/scala"
 )
 
 func All() map[string]lang.Adapter {
@@ -16,6 +17,7 @@ func All() map[string]lang.Adapter {
 		javascript.New(),
 		csharp.New(),
 		python.New(),
+		scala.New(),
 	}
 	out := make(map[string]lang.Adapter, len(adapters))
 	for _, adapter := range adapters {
