@@ -26,6 +26,12 @@ func TestSupportPaths(t *testing.T) {
 	if !p.IsSupport(p.PyRunnerFile()) {
 		t.Fatal("python runtime should be support")
 	}
+	if !p.IsSupport(p.ScalaRuntimeFile()) {
+		t.Fatal("scala runtime should be support")
+	}
+	if p.IsSupport(p.ScalaDayFile(2024, 1)) {
+		t.Fatal("scala solution should not be support")
+	}
 	if p.IsSupport(p.GoSolutionFile(2024, 1)) {
 		t.Fatal("go solution should not be support")
 	}

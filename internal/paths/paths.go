@@ -14,6 +14,7 @@ type Paths struct {
 	JS     string
 	Cs     string
 	Python string
+	Scala  string
 }
 
 func New(root string) Paths {
@@ -24,6 +25,7 @@ func New(root string) Paths {
 		JS:     filepath.Join(root, "js"),
 		Cs:     filepath.Join(root, "cs"),
 		Python: filepath.Join(root, "python"),
+		Scala:  filepath.Join(root, "scala"),
 	}
 }
 
@@ -256,6 +258,34 @@ func (p Paths) PyRunnerFile() string {
 	return filepath.Join(p.PySupportDir(), "runner.py")
 }
 
+func (p Paths) ScalaProjectFile() string {
+	return filepath.Join(p.Scala, "project.scala")
+}
+
+func (p Paths) ScalaSrcDir() string {
+	return filepath.Join(p.Scala, "src")
+}
+
+func (p Paths) ScalaYearSrcDir(year int) string {
+	return filepath.Join(p.ScalaSrcDir(), fmt.Sprintf("aoc%d", year))
+}
+
+func (p Paths) ScalaDayFile(year, day int) string {
+	return filepath.Join(p.ScalaYearSrcDir(year), fmt.Sprintf("Day%02d.scala", day))
+}
+
+func (p Paths) ScalaDayClass(year, day int) string {
+	return fmt.Sprintf("aoc%d.Day%02d", year, day)
+}
+
+func (p Paths) ScalaSupportDir() string {
+	return filepath.Join(p.SupportDir(), "scala")
+}
+
+func (p Paths) ScalaRuntimeFile() string {
+	return filepath.Join(p.ScalaSupportDir(), "advent_runtime.scala")
+}
+
 func (p Paths) LanguageRoot(name string) string {
 	switch name {
 	case "go":
@@ -268,6 +298,8 @@ func (p Paths) LanguageRoot(name string) string {
 		return p.Cs
 	case "python":
 		return p.Python
+	case "scala":
+		return p.Scala
 	default:
 		return ""
 	}
