@@ -411,7 +411,7 @@ Add build output directory names to the skip list in
 inside a watched directory:
 
 ```go
-case ".git", ".scala-build", ".venv", "__pycache__", "bin", "build", "node_modules", "obj", "target", "venv":
+case ".git", ".metals", ".scala-build", ".venv", "__pycache__", "bin", "build", "node_modules", "obj", "target", "venv":
 ```
 
 If generated runner code lives inside a directory that also holds build
